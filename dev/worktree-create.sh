@@ -6,6 +6,12 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 dev_help_if_requested worktree-create "$@"
 . "$SCRIPT_DIR/lib/checkout.sh"
 
+prepare=true
+if [[ "${1:-}" == --no-prepare ]]; then
+  prepare=false
+  shift
+fi
+
 if [[ $# -lt 2 || $# -gt 3 ]]; then
   dev_help worktree-create >&2
   exit 1
@@ -41,6 +47,13 @@ fi
 
 mkdir -p "$worktree_base"
 
+base=HEAD
+if git -C "$main_repo" remote get-url origin >/dev/null 2>&1; then
+  git -C "$main_repo" fetch --quiet origin ||
+    echo "Warning: git fetch origin failed; using the last fetched origin branches." >&2
+  base=$(git -C "$main_repo" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null) || base=origin/master
+fi
+
 if git -C "$main_repo" show-ref --verify --quiet "refs/heads/$branch"; then
   if [[ -n "$start_point" ]]; then
     echo "Error: branch '$branch' already exists; do not pass a start point." >&2
@@ -54,14 +67,27 @@ elif git -C "$main_repo" show-ref --verify --quiet "refs/remotes/origin/$branch"
   fi
   git -C "$main_repo" worktree add --track -b "$branch" "$worktree_path" "origin/$branch"
 else
-  git -C "$main_repo" worktree add -b "$branch" "$worktree_path" "${start_point:-HEAD}"
+  git -C "$main_repo" worktree add --no-track -b "$branch" "$worktree_path" "${start_point:-$base}"
 fi
 
+prepared=false
 if [[ "$main_repo" == "${DEV_MAIN_REPO:-$HOME/work/ledidi-monorepo}" ]]; then
   (cd "$worktree_path" && bash "$SCRIPT_DIR/context-render.sh") ||
     echo "Warning: context sync failed; AGENTS.md may be missing." >&2
+  if [[ "$prepare" == true ]]; then
+    (cd "$worktree_path" && bash "$SCRIPT_DIR/stack.sh" prepare) || {
+      echo >&2
+      echo "Created $worktree_path on branch $branch, but preparing it for tests failed." >&2
+      echo "Fix the error above, then run dev stack prepare in that directory." >&2
+      exit 1
+    }
+    prepared=true
+  fi
 fi
 
 echo
-echo "Created $worktree_path"
+echo "Created $worktree_path on branch $branch."
+if [[ "$prepared" == true ]]; then
+  echo "Dependencies, generated code and the test database are ready. Run dev stack up for the browser."
+fi
 echo "Continue in that directory."

@@ -15,13 +15,18 @@ services only through those ports.
 When setup is needed for checks or a check fails, load `verify-change` for
 scope and failure handling.
 
-When package dependencies need installation, run
-`dev workspace prepare <workspace> [workspace ...]` for those workspaces.
-Use `dev workspace prepare --help` for the command's behavior and workspace
-definition. It reinstalls selected workspaces, so reuse a working installation
-when package manifests, lockfiles, and the Node/package-manager environment
-remain compatible. Missing generated output alone needs generation, not an
-install. Service startup is a separate step below.
+`dev worktree create` runs `dev stack prepare`, which installs
+`services/registries` and `apps/registries-frontend` dependencies from the
+lockfile cache, runs their generate scripts, starts PostgreSQL and writes the
+test database URL. Run `dev stack prepare` again in a checkout that missed it
+or whose lockfile changed; it skips installations that match the lockfile.
+
+For any other workspace, such as `apps/shell` or `services/codelist`, run
+`dev workspace prepare <workspace> [workspace ...]`. It reinstalls with
+`npm ci`, so reuse a working installation when package manifests, lockfiles,
+and the Node/package-manager environment remain compatible. Missing generated
+output alone needs generation, not an install. Service startup is a separate
+step below.
 
 Before a required type check, inspect its package script and generation
 inputs. If the check consumes generated types but does not generate them,
@@ -40,7 +45,7 @@ under `verify-change`.
 | Task | Command |
 |------|---------|
 | TypeScript, Biome, frontend unit tests | No services |
-| Registries backend suite | `dev stack up postgres` |
+| Registries backend suite | No services; `dev stack prepare` when the checkout is not prepared |
 | Registries Playwright E2E | `dev test e2e -- [Playwright arguments]`; add `--shell` before `--` for shell coverage |
 | Direct browser verification | `dev stack up` |
 
@@ -67,7 +72,7 @@ and fixture setup receive the same worktree API URL. The command starts the
 backend services and checks GraphQL before Playwright starts its frontend.
 Read `dev test --help` for preview ports and argument forwarding.
 
-PostgreSQL alone supports the registries suite. `dev stack up postgres` writes
+PostgreSQL alone supports the registries suite. `dev stack prepare` writes
 `services/registries/.env.test.local`, which points the suite at this
 checkout's own test database, so it runs with a plain `npm run test`. Its
 Vitest setup drops and recreates that database on every run.

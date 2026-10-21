@@ -24,7 +24,7 @@ dev_help() {
             cat <<'HELP'
 Usage: dev <thing> <action> [arguments]
 
-  worktree create <name> <branch> [start-point]  Create a checkout and agent context
+  worktree create <name> <branch> [start-point]  Create a checkout ready for tests
   worktree destroy                            Delete this worktree and its stack data
   workspace prepare <workspace> ...           Install dependencies and generate types
   story <slot>                                Start Storybook for a checkout slot
@@ -58,12 +58,15 @@ HELP
             ;;
         worktree|worktree-create|worktree-destroy)
             cat <<'HELP'
-Usage: dev worktree create <name> <branch> [start-point]
+Usage: dev worktree create [--no-prepare] <name> <branch> [start-point]
        dev worktree destroy
 
-Create places the checkout in <repo>/.worktrees/<name>. Existing branches keep
-their commits; new branches start at start-point or HEAD. It does not fetch.
-Ledidi checkouts receive AGENTS.md without dependency setup.
+Create fetches origin and places the checkout in <repo>/.worktrees/<name>.
+Existing local branches keep their commits, a branch that exists only on
+origin tracks it, and a new branch starts at start-point or origin's default
+branch (origin/master). Without an origin remote, a new branch starts at HEAD.
+A Ledidi checkout receives AGENTS.md and then runs dev stack prepare, so its
+tests run at once. --no-prepare skips that step.
 
 Destroy acts on the current worktree. It removes the checkout and its stack,
 including its databases and saved port slot. The Git branch remains.
@@ -110,6 +113,10 @@ localhost:5432 and one admin mock on ports 4054 and 50004.
       it with the Analysis test registry already seeded. Also writes
       services/registries/.env.test.local for the backend suite.
       --slot selects worktree slot 1-9.
+  prepare  Make this checkout ready for tests without starting services: start
+      PostgreSQL, write services/registries/.env.test.local, install
+      registries and registries-frontend dependencies from the cache, and run
+      their generate scripts. dev worktree create runs it for Ledidi.
   down     Stop this checkout's services; keep its databases. stop is an alias.
   destroy [--yes]
       Stop the services and delete this checkout's databases and slot.

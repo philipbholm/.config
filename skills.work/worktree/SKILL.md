@@ -10,20 +10,26 @@ Use the harness-neutral scripts. Worktrees live at
 
 ## Create or enter
 
+Every change happens in a worktree. The main checkout stays on `master` for
+the user.
+
 1. Inspect `git status` and `git worktree list`. Uncommitted changes in the
    current checkout may be the work the user means; stop and ask before moving
-   that work. When the target branch is already checked out in a worktree,
-   continue there instead of creating another.
-2. Choose one short kebab-case name for both branch and directory. Use
-   `numeric-summary-family`, not a `feat/` or `worktree-` prefix. Stop and ask
-   when that directory already exists.
-3. A feature branch with commits in the main checkout comes along as-is with
-   `dev worktree create <name> <branch>`. For new work, run `git fetch origin`
-   and use `dev worktree create <name> <branch> origin/master`. Worktree
-   creation does not fetch, and the current `HEAD` may be unrelated.
-4. Continue from the path printed by `dev worktree create`. The command also
-   writes the Ledidi agent context. For dependency preparation or service
-   startup, load `dev-stack` and follow its setup policy.
+   that work.
+2. Look for an existing worktree that belongs to the work: a branch or
+   directory name matching the task, ticket or PR (`gh pr view <number>
+   --json headRefName` gives a PR's branch). When one exists, continue there.
+3. Otherwise choose one short kebab-case name for both branch and directory.
+   Use `numeric-summary-family`, not a `feat/` or `worktree-` prefix. Stop and
+   ask when that directory already exists.
+4. Run `dev worktree create <name> <branch>`. It fetches origin; a new branch
+   starts at `origin/master`, and a branch that exists only on origin tracks
+   it. It also writes the Ledidi agent context and runs `dev stack prepare`,
+   so the backend and frontend suites run without further setup. When that
+   step fails, the worktree stays; fix the reported error and run
+   `dev stack prepare` there.
+5. Continue from the printed path. For browser verification or other services,
+   load `dev-stack`.
 
 Report the worktree name, path, and branch after creation.
 

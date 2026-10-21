@@ -51,8 +51,9 @@ conditional references. These filenames carry shared project guidance for
 Claude Code, Codex, and Cursor; read a referenced local skill by file path when
 the harness does not discover it automatically.
 
-Before editing an existing checkout, load `worktree` and follow its branch
-ownership check. This applies even when no worktree needs creating or entering.
+Make every change in a worktree. Before editing, load `worktree`: it finds an
+existing worktree for the work or creates one from `origin/master`, and it
+owns the branch ownership check.
 
 Load `coding-standards` before design recommendations, implementation, or review.
 Select its references by behavior and affected consumers, and revisit them when
@@ -116,7 +117,8 @@ CI state unless I request monitoring through `finish-pr`.
 
 ### Service setup
 
-Creating or entering a worktree, rebasing, committing, and pushing do not by
+`dev worktree create` prepares the new worktree for the backend and frontend
+suites. Entering a worktree, rebasing, committing, and pushing do not by
 themselves require dependency setup or service startup.
 
 ### Feature flags

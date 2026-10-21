@@ -95,7 +95,7 @@ replace_port_section() {
   local body
   body='## Ports (Worktree-Specific)
 
-No dev stack is running for this worktree, so it has no ports yet. Start only what the task needs: `dev stack up postgres` for the backend suite, `dev stack up` for browser work or E2E. `dev stack up` fills in this table.
+No dev stack is running for this worktree, so it has no ports yet. Tests need no services: `dev worktree create` already ran `dev stack prepare`, and running it again repairs missing dependencies or generated code. Run `dev stack up` for browser work; it fills in this table.
 '
 
   replace_section "$1" '## Ports (Worktree-Specific)' '^## ' "$body"

@@ -852,6 +852,25 @@ def command_up(args):
         log("Stack is running.")
 
 
+def generate(checkout, workspace):
+    log(f"{workspace}: npm run generate...")
+    result = subprocess.run(["npm", "run", "generate", "--if-present"], cwd=checkout.root / workspace,
+                            capture_output=True, text=True)
+    if result.returncode != 0:
+        raise StackError(f"npm run generate failed in {workspace}:\n{result.stdout[-3000:]}{result.stderr[-3000:]}")
+
+
+def command_prepare(args):
+    checkout = Checkout.current()
+    ensure_postgres()
+    write_test_env(checkout)
+    workspaces = [WORKSPACES[service] for service in DEFAULT_SERVICES]
+    ensure_dependencies(checkout, workspaces)
+    for workspace in workspaces:
+        generate(checkout, workspace)
+    log(f"Prepared {', '.join(workspaces)}. Backend tests use {checkout.test_db}.")
+
+
 def stop_checkout(checkout):
     stopped = [service for service in SERVICES if stop_process(checkout.pid_file(service))]
     if not checkout.is_worktree:
@@ -1051,6 +1070,7 @@ def parse(argv):
     up.add_argument("--slot", type=int, choices=range(1, 10))
     up.add_argument("--include-patient", action="store_true")
     up.add_argument("services", nargs=argparse.REMAINDER)
+    commands.add_parser("prepare", add_help=False)
     for name in ("down", "stop"):
         commands.add_parser(name, add_help=False)
     destroy = commands.add_parser("destroy", add_help=False)
@@ -1073,6 +1093,7 @@ def parse(argv):
 
 HANDLERS = {
     "up": command_up,
+    "prepare": command_prepare,
     "down": command_down,
     "stop": command_down,
     "destroy": command_destroy,

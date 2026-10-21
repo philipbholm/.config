@@ -119,8 +119,8 @@ a hash of `services/registries/prisma/migrations`:
    `~/work/scripts/create-registry.ts`, then saves the result as
    `registries_seed_<hash>` for the next checkout.
 
-`dev stack up` writes `services/registries/.env.test.local`, so `npm run test`
-in `services/registries` uses `registries_test_<id>`.
+`dev stack up` and `dev stack prepare` write `services/registries/.env.test.local`,
+so `npm run test` in `services/registries` uses `registries_test_<id>`.
 
 ### Dependencies
 
@@ -139,6 +139,11 @@ hash, and copied with an APFS directory clone, which takes about a second:
 `npm ci` runs only when that `npm install` fails or leaves the tree different
 from the lockfile. `dev stack up` restores `package-lock.json` if `npm install`
 rewrote it. Each service runs `npm run generate` itself when it starts.
+
+`dev stack prepare` does the same installs for registries and
+registries-frontend without starting them, then runs their generate scripts
+and starts PostgreSQL. `dev worktree create` runs it, so a new Ledidi worktree
+runs both suites at once.
 
 ### Automatic cleanup
 
