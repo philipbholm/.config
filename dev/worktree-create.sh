@@ -6,12 +6,6 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 dev_help_if_requested worktree-create "$@"
 . "$SCRIPT_DIR/lib/checkout.sh"
 
-prepare=true
-if [[ "${1:-}" == --no-prepare ]]; then
-  prepare=false
-  shift
-fi
-
 if [[ $# -lt 2 || $# -gt 3 ]]; then
   dev_help worktree-create >&2
   exit 1
@@ -74,15 +68,13 @@ prepared=false
 if [[ "$main_repo" == "${DEV_MAIN_REPO:-$HOME/work/ledidi-monorepo}" ]]; then
   (cd "$worktree_path" && bash "$SCRIPT_DIR/context-render.sh") ||
     echo "Warning: context sync failed; AGENTS.md may be missing." >&2
-  if [[ "$prepare" == true ]]; then
-    (cd "$worktree_path" && bash "$SCRIPT_DIR/stack.sh" prepare) || {
-      echo >&2
-      echo "Created $worktree_path on branch $branch, but preparing it for tests failed." >&2
-      echo "Fix the error above, then run dev stack prepare in that directory." >&2
-      exit 1
-    }
-    prepared=true
-  fi
+  (cd "$worktree_path" && bash "$SCRIPT_DIR/stack.sh" prepare) || {
+    echo >&2
+    echo "Created $worktree_path on branch $branch, but it cannot run tests or the browser stack yet." >&2
+    echo "Fix the error above, then run dev stack prepare in that directory before changing code." >&2
+    exit 1
+  }
+  prepared=true
 fi
 
 echo

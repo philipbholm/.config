@@ -25,11 +25,14 @@ the user.
 4. Run `dev worktree create <name> <branch>`. It fetches origin; a new branch
    starts at `origin/master`, and a branch that exists only on origin tracks
    it. It also writes the Ledidi agent context and runs `dev stack prepare`,
-   so the backend and frontend suites run without further setup. When that
-   step fails, the worktree stays; fix the reported error and run
-   `dev stack prepare` there.
-5. Continue from the printed path. For browser verification or other services,
-   load `dev-stack`.
+   so the backend and frontend suites run and `dev stack up` starts the
+   browser stack without installs.
+5. The checkout is ready when `dev worktree create` exits 0, or when
+   `dev stack prepare` exits 0 in it. On exit 1 the worktree exists but is not
+   ready: fix the reported error and rerun `dev stack prepare` there before
+   changing code. An existing worktree found in step 2 gets `dev stack prepare`
+   too when its tests or generated code are missing.
+6. Continue from the printed path. For browser verification, load `dev-stack`.
 
 Report the worktree name, path, and branch after creation.
 

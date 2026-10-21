@@ -58,7 +58,7 @@ HELP
             ;;
         worktree|worktree-create|worktree-destroy)
             cat <<'HELP'
-Usage: dev worktree create [--no-prepare] <name> <branch> [start-point]
+Usage: dev worktree create <name> <branch> [start-point]
        dev worktree destroy
 
 Create fetches origin and places the checkout in <repo>/.worktrees/<name>.
@@ -66,7 +66,8 @@ Existing local branches keep their commits, a branch that exists only on
 origin tracks it, and a new branch starts at start-point or origin's default
 branch (origin/master). Without an origin remote, a new branch starts at HEAD.
 A Ledidi checkout receives AGENTS.md and then runs dev stack prepare, so its
-tests run at once. --no-prepare skips that step.
+tests run at once and dev stack up starts the browser stack without installs.
+When prepare fails, the worktree exists and the command exits 1.
 
 Destroy acts on the current worktree. It removes the checkout and its stack,
 including its databases and saved port slot. The Git branch remains.

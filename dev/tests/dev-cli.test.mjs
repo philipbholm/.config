@@ -183,22 +183,12 @@ test("Render only the current checkout unless all worktrees are requested", (t) 
   assert.deepEqual(f.calls(), []);
 });
 
-test("Create a Ledidi worktree with context but without preparing dependencies", (t) => {
-  const f = fixture(t);
-  const result = f.run(["worktree", "create", "--no-prepare", "docs-only", "docs-only"], f.repo);
-  assert.equal(result.status, 0, result.stderr);
-  const worktree = join(f.repo, ".worktrees/docs-only");
-  assert.match(readFileSync(join(worktree, "AGENTS.md"), "utf8"), /^# AGENTS.md/);
-  assert.equal(existsSync(join(worktree, "CLAUDE.local.md")), false);
-  assert.deepEqual(f.calls(), []);
-});
-
 test("Keep a Ledidi worktree whose preparation failed and say how to retry", (t) => {
   const f = fixture(t);
   const result = f.run(["worktree", "create", "needs-tests", "needs-tests"], f.repo);
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /preparing it for tests failed/);
-  assert.match(result.stderr, /run dev stack prepare in that directory/);
+  assert.match(result.stderr, /cannot run tests or the browser stack yet/);
+  assert.match(result.stderr, /run dev stack prepare in that directory before changing code/);
   assert.match(readFileSync(join(f.repo, ".worktrees/needs-tests/AGENTS.md"), "utf8"), /^# AGENTS.md/);
 });
 
@@ -215,7 +205,8 @@ test("Start a new branch at the fetched origin default branch instead of HEAD", 
   f.git("remote", "set-head", "origin", "master");
   const originMaster = f.git("rev-parse", "HEAD").trim();
   commit("-m", "Unrelated local work");
-  const result = f.run(["worktree", "create", "--no-prepare", "fresh", "fresh"], f.repo);
+  f.env.DEV_MAIN_REPO = join(f.directory, "another-repo");
+  const result = f.run(["worktree", "create", "fresh", "fresh"], f.repo);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(f.git("rev-parse", "fresh").trim(), originMaster);
   assert.equal(spawnSync("git", ["-C", f.repo, "config", "branch.fresh.merge"], { env: f.env }).status, 1);
