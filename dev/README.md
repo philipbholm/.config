@@ -94,9 +94,25 @@ the glibc `en_US.utf8` that CI and the tests expect.
 
 | Service | Base port | Command it runs |
 |---------|-----------|-----------------|
-| `registries` | GraphQL 4006, gRPC 50006 | `npm run dev` in `services/registries` |
-| `registries-frontend` | 3003 | `npm run generate`, then `vite dev` |
+| `registries` | GraphQL 4006, gRPC 50006 | the steps of `npm run dev` in `services/registries`, started directly |
+| `registries-frontend` | 3003 | `npm run generate`, then `vite dev --config vite.config.stack.ts` |
 | `codelist` | GraphQL 4005, gRPC 50005 | `npm run dev` in `services/codelist` |
+
+The stack changes how the two registries services run, without changing a
+tracked file:
+
+- `registries` runs generate and migrate, then starts the `generate:watch` and
+  `dev:watch` nodemon commands from `package.json` directly, with no `npm`
+  process waiting above each one. The server restarts when `src` changes and
+  once after each schema-triggered generate; the generated code that a test
+  run rewrites no longer restarts it. When the registries `dev`,
+  `generate:watch` or `dev:watch` scripts change shape, the stack falls back
+  to `npm run dev`.
+- `registries-frontend` loads `vite.config.stack.ts`, which the stack writes
+  next to `vite.config.ts` and lists in `.git/info/exclude`. It is the
+  repository's config without `vite-plugin-checker`, whose `tsc --watch`
+  used about 1.2 GB per stack. Type errors no longer appear in the browser
+  overlay; `npx tsc --noEmit` and the pre-push hook report them.
 
 The main checkout uses slot 0 and the base ports. A worktree gets slot 1-9 and
 adds `slot × 100` to every port. The environment comes from the service's

@@ -161,7 +161,7 @@ generate_tunnel_overlay() {
         printf '/apps/registries-frontend/%s\n' "$TUNNEL_VITE_CONFIG_NAME" >> "$exclude_file"
 
     cat > "$TUNNEL_VITE_CONFIG" <<'TS'
-import baseConfig from "./vite.config";
+import baseConfig from "./vite.config.stack";
 
 export default async (env) => {
   const config = typeof baseConfig === "function" ? await baseConfig(env) : baseConfig;

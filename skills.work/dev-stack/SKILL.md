@@ -109,7 +109,8 @@ mocked component tests do not require a full application stack.
   databases and logs. `dev stack ps` shows them and `dev stack logs <service>`
   prints a log.
 - Backend TypeScript reloads through nodemon and the frontend reloads through
-  Vite HMR.
+  Vite HMR. The stack's frontend shows no type-error overlay; run
+  `npx tsc --noEmit` in the workspace to check types.
 - Generation watchers vary by checkout. Run the matching workflow below after
   schema or generation-input changes.
 

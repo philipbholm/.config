@@ -1,5 +1,6 @@
 import argparse
 import importlib.util
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -52,6 +53,48 @@ class StackTest(unittest.TestCase):
         if running:
             (stack_dir / "pids" / "registries.json").write_text("{}")
         return stack_dir
+
+    def write_registries_scripts(self, checkout, **changes):
+        scripts = {
+            "dev": self.stack.REGISTRIES_DEV_SCRIPT,
+            "generate:watch": "nodemon --watch 'api/**/*.graphql' --ext graphql --exec 'npm run generate'",
+            "dev:watch": "nodemon --watch 'src/**/*.ts' --ext ts --exec '(npm run build-ts && npm run start) || exit 1'",
+            "build-ts": "tsc",
+            "start": "node ./build",
+            **changes,
+        }
+        directory = checkout.root / "services/registries"
+        directory.mkdir(parents=True)
+        (directory / "package.json").write_text(json.dumps({"scripts": scripts}))
+
+    def test_start_the_registries_watchers_without_npm_and_restart_once_per_generate(self):
+        checkout = self.worktree("watchers")
+        self.write_registries_scripts(checkout)
+        command = self.stack.registries_command(checkout)
+        stamp = str(checkout.generated_stamp)
+        self.assertIn(f"--exec 'npm run generate && touch {stamp}' &", command)
+        self.assertIn(f"exec nodemon --ignore src/generated/ --watch {stamp} --watch 'src/**/*.ts'", command)
+        self.assertIn("--exec '(tsc && exec node ./build) || exit 1'", command)
+        self.assertNotIn("npm run dev", command)
+        self.assertNotIn("npm run start", command)
+
+    def test_fall_back_to_npm_run_dev_when_the_registries_scripts_change(self):
+        checkout = self.worktree("changed-scripts")
+        self.write_registries_scripts(checkout, **{"dev:watch": "nodemon --exec 'npm run start'"})
+        self.assertEqual(self.stack.registries_command(checkout), "exec npm run dev")
+
+    def test_start_vite_with_the_config_that_drops_the_type_checker(self):
+        checkout = self.worktree("vite-config")
+        (checkout.root / "apps/registries-frontend").mkdir(parents=True)
+        self.stack.write_vite_stack_config(checkout)
+        config = checkout.root / "apps/registries-frontend" / self.stack.VITE_STACK_CONFIG
+        self.assertIn('plugin.name !== "vite-plugin-checker"', config.read_text())
+        status = subprocess.run(["git", "-C", str(checkout.root), "status", "--porcelain"],
+                                capture_output=True, text=True, check=True).stdout
+        self.assertEqual(status, "")
+        self.stack.write_vite_stack_config(checkout)
+        exclude = (self.repo / ".git/info/exclude").read_text().splitlines()
+        self.assertEqual(exclude.count("/apps/registries-frontend/vite.config.stack.ts"), 1)
 
     def test_database_names_stay_within_the_postgres_limit(self):
         self.assertEqual(self.stack.database_name("registries", "fix-login"), "registries_fix_login")

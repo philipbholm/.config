@@ -117,6 +117,10 @@ class Checkout:
     def log_file(self, service):
         return self.stack_dir / "logs" / f"{service}.log"
 
+    @property
+    def generated_stamp(self):
+        return self.stack_dir / "generated.ts"
+
     def running_services(self):
         return [service for service in SERVICES if read_process(self.pid_file(service))]
 
@@ -392,15 +396,86 @@ def compose_environment(compose_file, service):
     return env
 
 
+VITE_STACK_CONFIG = "vite.config.stack.ts"
+VITE_STACK_CONFIG_SOURCE = """import baseConfig from "./vite.config";
+
+const withoutTypeChecker = async (plugins) =>
+  (
+    await Promise.all(
+      (plugins ?? []).map(async (plugin) => {
+        const resolved = await plugin;
+        return Array.isArray(resolved) ? withoutTypeChecker(resolved) : [resolved];
+      }),
+    )
+  )
+    .flat()
+    .filter((plugin) => plugin && plugin.name !== "vite-plugin-checker");
+
+export default async (env) => {
+  const config = typeof baseConfig === "function" ? await baseConfig(env) : baseConfig;
+  return { ...config, plugins: await withoutTypeChecker(config.plugins) };
+};
+"""
+REGISTRIES_DEV_SCRIPT = ("source scripts/get-local-db-url.sh && npm run generate && npm run migrate && "
+                         "(npm run generate:watch &) && npm run dev:watch")
+REGISTRIES_GENERATE_EXEC = "npm run generate"
+REGISTRIES_BUILD_EXEC = "(npm run build-ts && npm run start) || exit 1"
+
+
+def exclude_from_git(root, pattern):
+    exclude = Path(subprocess.run(["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"],
+                                  capture_output=True, text=True, check=True).stdout.strip())
+    lines = exclude.read_text().splitlines() if exclude.exists() else []
+    if pattern not in lines:
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        with open(exclude, "a") as handle:
+            handle.write(f"{pattern}\n")
+
+
+def write_vite_stack_config(checkout):
+    path = checkout.root / WORKSPACES["registries-frontend"] / VITE_STACK_CONFIG
+    exclude_from_git(checkout.root, f"/{WORKSPACES['registries-frontend']}/{VITE_STACK_CONFIG}")
+    if not path.exists() or path.read_text() != VITE_STACK_CONFIG_SOURCE:
+        path.write_text(VITE_STACK_CONFIG_SOURCE)
+
+
+def replace_nodemon_exec(arguments, expected, replacement):
+    index = arguments.index("--exec")
+    if arguments[index + 1] != expected:
+        raise ValueError(arguments[index + 1])
+    return [*arguments[:index + 1], replacement, *arguments[index + 2:]]
+
+
+def registries_command(checkout):
+    directory = checkout.root / WORKSPACES["registries"]
+    scripts = json.loads((directory / "package.json").read_text()).get("scripts", {})
+    generated_stamp = checkout.generated_stamp
+    try:
+        if scripts.get("dev") != REGISTRIES_DEV_SCRIPT:
+            raise ValueError(scripts.get("dev"))
+        generate_watch = replace_nodemon_exec(
+            shlex.split(scripts["generate:watch"]), REGISTRIES_GENERATE_EXEC,
+            f"npm run generate && touch {shlex.quote(str(generated_stamp))}")
+        dev_watch = replace_nodemon_exec(
+            shlex.split(scripts["dev:watch"]), REGISTRIES_BUILD_EXEC,
+            f"({scripts['build-ts']} && exec {scripts['start']}) || exit 1")
+    except (KeyError, ValueError):
+        log("services/registries changed its dev scripts; starting it with npm run dev, without the stack's watcher settings.")
+        return "exec npm run dev"
+    dev_watch[1:1] = ["--ignore", "src/generated/", "--watch", str(generated_stamp)]
+    return (f'export PATH="$PWD/node_modules/.bin:$PATH" && source scripts/get-local-db-url.sh && '
+            f"npm run generate && npm run migrate && ({shlex.join(generate_watch)} &) && exec {shlex.join(dev_watch)}")
+
+
 def service_spec(checkout, service, slot):
     spec = base_service_spec(checkout, service, slot)
     try:
         overrides = json.loads((checkout.stack_dir / "overrides.json").read_text()).get(service, {})
     except FileNotFoundError:
-        return spec
+        overrides = {}
     spec["env"].update(overrides.get("env", {}))
-    if overrides.get("vite_config"):
-        spec["command"] += f" --config {shlex.quote(overrides['vite_config'])}"
+    if service == "registries-frontend":
+        spec["command"] += f" --config {shlex.quote(overrides.get('vite_config', VITE_STACK_CONFIG))}"
     return spec
 
 
@@ -436,7 +511,7 @@ def base_service_spec(checkout, service, slot):
         })
         return {
             "cwd": checkout.root / WORKSPACES[service],
-            "command": "exec npm run dev",
+            "command": registries_command(checkout),
             "env": {**base_env, **env},
             "ready": lambda: http_ok(f"{registries_url}/health"),
             "timeout": 900,
@@ -455,7 +530,7 @@ def base_service_spec(checkout, service, slot):
             env["VITE_WORKTREE_ID"] = str(slot)
         return {
             "cwd": checkout.root / WORKSPACES[service],
-            "command": f"npm run generate && exec npx vite dev --port {ports['frontend']} --strictPort",
+            "command": f"npm run generate && exec node_modules/.bin/vite dev --port {ports['frontend']} --strictPort",
             "env": {**base_env, **env},
             "ready": lambda: http_ok(frontend_url),
             "timeout": 600,
@@ -753,6 +828,11 @@ def spawn_services(checkout, slot, services):
         for port in service_ports(service, slot):
             if port_in_use(port):
                 raise StackError(f"{service} port {port} is taken by {port_owner(port)}")
+        if service == "registries-frontend":
+            write_vite_stack_config(checkout)
+        if service == "registries":
+            checkout.stack_dir.mkdir(parents=True, exist_ok=True)
+            checkout.generated_stamp.touch()
         spec = service_spec(checkout, service, slot)
         log(f"Starting {service}...")
         spawn(spec["command"], spec["cwd"], spec["env"], checkout.log_file(service), checkout.pid_file(service))
