@@ -161,10 +161,11 @@ generate_tunnel_overlay() {
         printf '/apps/registries-frontend/%s\n' "$TUNNEL_VITE_CONFIG_NAME" >> "$exclude_file"
 
     cat > "$TUNNEL_VITE_CONFIG" <<'TS'
+import type { ConfigEnv, UserConfig } from "vite";
 import baseConfig from "./vite.config.stack";
 
-export default async (env) => {
-  const config = typeof baseConfig === "function" ? await baseConfig(env) : baseConfig;
+export default async (env: ConfigEnv): Promise<UserConfig> => {
+  const config = await baseConfig(env);
   return {
     ...config,
     define: { ...config.define, "process.env.VITE_APP_BASE_DOMAIN": "undefined" },

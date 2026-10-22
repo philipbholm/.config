@@ -397,22 +397,23 @@ def compose_environment(compose_file, service):
 
 
 VITE_STACK_CONFIG = "vite.config.stack.ts"
-VITE_STACK_CONFIG_SOURCE = """import baseConfig from "./vite.config";
+VITE_STACK_CONFIG_SOURCE = """import type { ConfigEnv, Plugin, PluginOption, UserConfig } from "vite";
+import baseConfig from "./vite.config";
 
-const withoutTypeChecker = async (plugins) =>
+const withoutTypeChecker = async (plugins: PluginOption[] | undefined): Promise<Plugin[]> =>
   (
     await Promise.all(
       (plugins ?? []).map(async (plugin) => {
         const resolved = await plugin;
-        return Array.isArray(resolved) ? withoutTypeChecker(resolved) : [resolved];
+        return Array.isArray(resolved) ? withoutTypeChecker(resolved) : resolved ? [resolved] : [];
       }),
     )
   )
     .flat()
-    .filter((plugin) => plugin && plugin.name !== "vite-plugin-checker");
+    .filter((plugin) => plugin.name !== "vite-plugin-checker");
 
-export default async (env) => {
-  const config = typeof baseConfig === "function" ? await baseConfig(env) : baseConfig;
+export default async (env: ConfigEnv): Promise<UserConfig> => {
+  const config = typeof baseConfig === "function" ? await baseConfig(env) : await baseConfig;
   return { ...config, plugins: await withoutTypeChecker(config.plugins) };
 };
 """
