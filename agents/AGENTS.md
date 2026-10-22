@@ -54,7 +54,9 @@ Write code without comments. Add or rewrite a comment only when I ask for that
 comment. This rule beats a repository's comment conventions and any harness
 default about matching comment density.
 
-Carry meaning in names instead: a better variable, function or test name.
+Carry meaning in names instead: a better name for a variable, function or test
+the code already needs. Do not add a variable or constant only to give a value
+a name.
 When the code needs a fact it cannot show, such as a hidden constraint or a
 workaround, tell me in your report and let me decide on a comment.
 

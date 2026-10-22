@@ -80,12 +80,14 @@ patterns in the current checkout. Compare the final code with the selected
 examples too, including shared behavior already supplied by their dependencies.
 A design question needs this comparison, not a full diff review.
 
-- Prefer concrete code. Introduce a shared helper or abstraction only when at
-  least three real cases establish a shared shape and sharing it makes the code
-  easier to maintain. Three cases permit abstraction; they do not require it.
-  This threshold applies to new shared abstractions; private same-file helpers
-  and existing shared components do not need three callers. Remove middle
-  layers that only rename or delegate a call.
+- Prefer concrete code. Duplicate code once before you share it. Introduce a
+  helper, constant, props object or abstraction only when a third real case
+  establishes a shared shape and sharing it makes the code easier to maintain.
+  This threshold applies within a file too. A private same-file function that
+  moves a branch out of the high-level flow is a readability extraction, not
+  sharing, and needs no third case. Existing shared components need no three
+  callers. Three cases permit abstraction; they do not require it. Remove
+  middle layers that only rename or delegate a call.
 - Place behavior and data with the domain concept that owns them. Keep display
   formatting and presentation sorting in the frontend.
 
@@ -111,6 +113,8 @@ A design question needs this comparison, not a full diff review.
   scaffolding before review.
 - Do not add a helper, interface, wrapper, dependency, or abstraction for one
   hypothetical consumer.
+- Write a value where it is used. A long class string, props object or literal
+  that is used once stays inline; length alone is no reason for a constant.
 - Follow nearby conventions for the order of declarations within a file.
 - Inline a props type unless it is shared, semantically meaningful, or too large
   to read at the function boundary.
