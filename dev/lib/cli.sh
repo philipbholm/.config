@@ -104,15 +104,21 @@ HELP
 Usage: dev stack <action> [arguments]
 
 Services run as processes on this Mac. All checkouts share one PostgreSQL on
-localhost:5432 and one admin mock on ports 4054 and 50004.
+localhost:5432, one MySQL on localhost:3336 (for admin), and one admin mock on
+ports 4054 and 50004 (for registries).
 
   up [--slot N] [services...]
       Start services and wait until they are ready. Services: registries,
-      registries-frontend, codelist, and postgres for the database alone.
-      No services means registries and registries-frontend. The first start
-      for a set of migrations builds a template database; later checkouts copy
-      it with the Analysis test registry already seeded. Also writes
-      services/registries/.env.test.local for the backend suite.
+      registries-frontend, codelist, spicedb, auth, admin, local-file-server,
+      studies, shell, and postgres for the database alone. A service starts
+      the services it needs: shell starts the whole Trials, settings and
+      internal-admin stack. No services means registries and
+      registries-frontend. The first start for a set of migrations builds a
+      template database; later checkouts copy it with the Analysis test
+      registry already seeded. The first admin start seeds the test users,
+      customers and workspaces. Also writes services/registries/.env.test.local
+      for the backend suite. Needs brew install mysql@8.0 go
+      authzed/tap/spicedb authzed/tap/zed for the Trials services.
       --slot selects worktree slot 1-9.
   prepare  Make this checkout ready for tests without starting services: start
       PostgreSQL, write services/registries/.env.test.local, install

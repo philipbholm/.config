@@ -34,6 +34,11 @@ ADMIN_MOCK_DIR = DEV_DIR / "admin-mock"
 ADMIN_MOCK_GRAPHQL_PORT = 4054
 ADMIN_MOCK_GRPC_PORT = 50004
 S3_ENDPOINT = "http://localhost:9090"
+MYSQL_BIN = Path(os.environ.get("DEV_MYSQL_BIN", "/opt/homebrew/opt/mysql@8.0/bin"))
+MYSQL_DATA = SHARED_DIR / "mysql"
+MYSQL_PORT = 3336
+MYSQL_ROOT_PASSWORD = "root"
+STUDIES_APP_ROLE = "studies_app_user"
 IDLE_LIMIT_SECONDS = int(os.environ.get("DEV_STACK_IDLE_SECONDS", 2 * 60 * 60))
 
 FRONTEND_BASE_PORT = 3003
@@ -42,13 +47,41 @@ CODELIST_GRPC_BASE_PORT = 50005
 REGISTRIES_BASE_PORT = 4006
 REGISTRIES_GRPC_BASE_PORT = 50006
 SHELL_BASE_PORT = 3010
+SHELL_DEV_BASE_PORT = 3012
+LOCAL_FILE_SERVER_BASE_PORT = 3002
+STUDIES_BASE_PORT = 4002
+STUDIES_GRPC_BASE_PORT = 50001
+ADMIN_BASE_PORT = 4013
+ADMIN_API_BASE_PORT = 4014
+ADMIN_PERSONAS_BASE_PORT = 4015
+ADMIN_GRPC_BASE_PORT = 50013
+AUTH_BASE_PORT = 4016
+AUTH_GRPC_BASE_PORT = 50016
+SPICEDB_GRPC_BASE_PORT = 50017
 
-SERVICES = ("registries", "registries-frontend", "codelist")
+SERVICES = ("registries", "registries-frontend", "codelist", "spicedb", "auth", "admin",
+            "local-file-server", "studies", "shell")
 DEFAULT_SERVICES = ("registries", "registries-frontend")
+REQUIRED_SERVICES = {
+    "auth": ("spicedb",),
+    "admin": ("auth",),
+    "studies": ("admin", "auth", "codelist", "local-file-server"),
+    "shell": ("studies", "admin", "registries", "registries-frontend"),
+}
+STARTUP_STAGES = (
+    ("spicedb", "codelist", "local-file-server", "registries"),
+    ("auth",),
+    ("admin",),
+    ("studies", "registries-frontend", "shell"),
+)
 WORKSPACES = {
     "registries": "services/registries",
     "registries-frontend": "apps/registries-frontend",
     "codelist": "services/codelist",
+    "auth": "services/auth",
+    "admin": "services/admin",
+    "studies": "services/studies",
+    "shell": "apps/shell",
 }
 
 
@@ -89,6 +122,10 @@ class Checkout:
         self.registries_db = database_name("registries", self.id)
         self.test_db = database_name("registries_test", self.id)
         self.codelist_db = database_name("codelist", self.id)
+        self.spicedb_db = database_name("spicedb", self.id)
+        self.admin_db = database_name("admin", self.id)
+        self.admin_mysql_db = database_name("prjcts", self.id)
+        self.studies_db = database_name("studies", self.id)
 
     @classmethod
     def current(cls):
@@ -148,6 +185,17 @@ def ports_for(slot):
         "registries_grpc": REGISTRIES_GRPC_BASE_PORT + offset,
         "codelist": CODELIST_BASE_PORT + offset,
         "codelist_grpc": CODELIST_GRPC_BASE_PORT + offset,
+        "shell_dev": SHELL_DEV_BASE_PORT + offset,
+        "local_file_server": LOCAL_FILE_SERVER_BASE_PORT + offset,
+        "studies": STUDIES_BASE_PORT + offset,
+        "studies_grpc": STUDIES_GRPC_BASE_PORT + offset,
+        "admin": ADMIN_BASE_PORT + offset,
+        "admin_api": ADMIN_API_BASE_PORT + offset,
+        "admin_personas": ADMIN_PERSONAS_BASE_PORT + offset,
+        "admin_grpc": ADMIN_GRPC_BASE_PORT + offset,
+        "auth": AUTH_BASE_PORT + offset,
+        "auth_grpc": AUTH_GRPC_BASE_PORT + offset,
+        "spicedb_grpc": SPICEDB_GRPC_BASE_PORT + offset,
     }
 
 
@@ -157,6 +205,12 @@ def service_ports(service, slot):
         "registries": [ports["registries"], ports["registries_grpc"]],
         "registries-frontend": [ports["frontend"]],
         "codelist": [ports["codelist"], ports["codelist_grpc"]],
+        "spicedb": [ports["spicedb_grpc"]],
+        "auth": [ports["auth"], ports["auth_grpc"]],
+        "admin": [ports["admin"], ports["admin_api"], ports["admin_personas"], ports["admin_grpc"]],
+        "local-file-server": [ports["local_file_server"]],
+        "studies": [ports["studies"], ports["studies_grpc"]],
+        "shell": [ports["shell_dev"]],
     }[service]
 
 
@@ -280,6 +334,7 @@ shared_buffers = 256MB
 fsync = off
 synchronous_commit = off
 full_page_writes = off
+track_commit_timestamp = on
 """
 
 
@@ -340,6 +395,162 @@ def ensure_admin_mock():
         spawn("exec node build/index.js", ADMIN_MOCK_DIR, env, SHARED_DIR / "admin-mock.log", pid_path)
         wait_for(lambda: port_in_use(ADMIN_MOCK_GRPC_PORT) and port_in_use(ADMIN_MOCK_GRAPHQL_PORT),
                  30, "admin mock", SHARED_DIR / "admin-mock.log", pid_path)
+
+
+def ensure_commit_timestamps():
+    if psql("SHOW track_commit_timestamp") == "on":
+        return
+    with file_lock("postgres"):
+        log("SpiceDB needs track_commit_timestamp; turning it on and restarting the shared PostgreSQL...")
+        psql("ALTER SYSTEM SET track_commit_timestamp = on")
+        subprocess.run(
+            [str(PG_BIN / "pg_ctl"), "-D", str(PG_DATA), "-l", str(SHARED_DIR / "postgres.log"), "-w", "-m", "fast",
+             "restart"],
+            check=True, stdout=subprocess.DEVNULL, env={**os.environ, "LC_ALL": "en_US.UTF-8"},
+        )
+
+
+def mysql(sql, password=MYSQL_ROOT_PASSWORD):
+    command = [str(MYSQL_BIN / "mysql"), "-h", "127.0.0.1", "-P", str(MYSQL_PORT), "-u", "root", "-N", "-e", sql]
+    result = subprocess.run(command, capture_output=True, text=True,
+                            env={**os.environ, "MYSQL_PWD": password} if password else os.environ)
+    if result.returncode != 0:
+        raise StackError(f"mysql failed: {result.stderr.strip()}")
+    return result.stdout.strip()
+
+
+def mysql_running():
+    return bool(read_process(SHARED_DIR / "mysql.json")) and port_in_use(MYSQL_PORT)
+
+
+def ensure_mysql():
+    if not (MYSQL_BIN / "mysqld").exists():
+        raise StackError(f"MySQL 8.0 is not installed at {MYSQL_BIN}. Run: brew install mysql@8.0")
+    pid_path = SHARED_DIR / "mysql.json"
+    with file_lock("mysql"):
+        if mysql_running():
+            return
+        if port_in_use(MYSQL_PORT):
+            raise StackError(f"MySQL port {MYSQL_PORT} is taken by {port_owner(MYSQL_PORT)}")
+        is_new = not (MYSQL_DATA / "mysql").is_dir()
+        if is_new:
+            log(f"Creating the shared MySQL data directory in {MYSQL_DATA}...")
+            MYSQL_DATA.mkdir(parents=True, exist_ok=True)
+            subprocess.run([str(MYSQL_BIN / "mysqld"), "--initialize-insecure", f"--datadir={MYSQL_DATA}"],
+                           check=True, capture_output=True)
+        log("Starting the shared MySQL...")
+        command = shlex.join([
+            str(MYSQL_BIN / "mysqld"), f"--datadir={MYSQL_DATA}", f"--port={MYSQL_PORT}", "--bind-address=127.0.0.1",
+            f"--socket={SHARED_DIR / 'mysql.sock'}", "--mysqlx=OFF", f"--pid-file={SHARED_DIR / 'mysqld.pid'}",
+        ])
+        spawn(f"exec {command}", SHARED_DIR, os.environ, SHARED_DIR / "mysql.log", pid_path)
+        wait_for(lambda: port_in_use(MYSQL_PORT), 60, "MySQL", SHARED_DIR / "mysql.log", pid_path)
+        if is_new:
+            mysql(f"ALTER USER 'root'@'localhost' IDENTIFIED BY '{MYSQL_ROOT_PASSWORD}'", password=None)
+
+
+def spicedb_datastore_uri(checkout):
+    return f"{postgres_url(checkout.spicedb_db)}?sslmode=disable"
+
+
+def auth_environment(checkout):
+    return compose_environment(checkout.root / "services" / "auth" / "docker-compose.auth-only.yml", "auth-service")
+
+
+def zed(checkout, slot, *args, cwd=None):
+    key = auth_environment(checkout)["SPICEDB_APP_GRPC_PRESHARED_KEY"]
+    result = subprocess.run(
+        ["zed", *args, "--endpoint", f"127.0.0.1:{ports_for(slot)['spicedb_grpc']}", "--insecure", "--token", key,
+         "--log-level", "error"],
+        cwd=cwd, capture_output=True, text=True,
+    )
+    if result.returncode != 0:
+        raise StackError(f"zed {args[0]} failed: {result.stdout.strip()} {result.stderr.strip()}")
+
+
+def migrate_spicedb(checkout):
+    if not shutil.which("spicedb") or not shutil.which("zed"):
+        raise StackError("SpiceDB and zed are not installed. Run: brew install authzed/tap/spicedb authzed/tap/zed")
+    result = subprocess.run(
+        ["spicedb", "datastore", "migrate", "head", "--datastore-engine=postgres",
+         f"--datastore-conn-uri={spicedb_datastore_uri(checkout)}", "--log-level=warn"],
+        capture_output=True, text=True,
+    )
+    if result.returncode != 0:
+        raise StackError(f"spicedb datastore migrate failed:\n{result.stdout[-3000:]}{result.stderr[-3000:]}")
+
+
+def write_spicedb_schema(checkout, slot):
+    auth = checkout.root / "services" / "auth"
+    zed(checkout, slot, "schema", "write", str(auth / "spicedb" / "schema.zed"))
+    stamp = checkout.stack_dir / "spicedb-relationships-imported"
+    if stamp.exists():
+        return
+    log("Importing the dev relationships into SpiceDB...")
+    zed(checkout, slot, "import", "--schema=false", "--relationships=true", "import-relations-dev.yaml",
+        cwd=auth / "migrator")
+    stamp.touch()
+
+
+def run_in_service(checkout, slot, service, command):
+    spec = service_spec(checkout, service, slot)
+    result = subprocess.run(["/bin/bash", "-c", command], cwd=spec["cwd"], env=spec["env"],
+                            capture_output=True, text=True)
+    if result.returncode != 0:
+        raise StackError(f"{command} failed in {service}:\n{result.stdout[-3000:]}{result.stderr[-3000:]}")
+
+
+ADMIN_MEMBER_ACTIVITY_SQL = """
+WITH numbered AS (
+    SELECT id, row_number() OVER (PARTITION BY workspace_id ORDER BY id) AS rn
+    FROM workspace_members
+)
+INSERT INTO workspace_member_activities (workspace_member_id, last_active_at)
+SELECT id, now() - make_interval(days => CASE rn % 5 WHEN 1 THEN 2 WHEN 2 THEN 15 WHEN 3 THEN 45 WHEN 4 THEN 120 END)
+  FROM numbered
+ WHERE rn % 5 <> 0
+    ON CONFLICT (workspace_member_id) DO UPDATE SET last_active_at = EXCLUDED.last_active_at
+"""
+
+
+def admin_seeded_stamp(checkout):
+    return checkout.stack_dir / "admin-seeded"
+
+
+def prepare_admin_databases(checkout, slot):
+    if admin_seeded_stamp(checkout).exists():
+        return
+    log("Creating the admin schema in MySQL...")
+    run_in_service(checkout, slot, "admin",
+                   'MYSQL_URL="mysql://$MYSQL_USER:$MYSQL_PASSWORD@$MYSQL_HOST:$MYSQL_PORT/$MYSQL_DATABASE" '
+                   "npx prisma db push --config ./prisma-mysql/prisma.config.ts --schema ./prisma-mysql/schema.prisma")
+
+
+def seed_admin(checkout, slot):
+    if admin_seeded_stamp(checkout).exists():
+        return
+    log("Seeding admin with the test users, customers and workspaces...")
+    run_in_service(checkout, slot, "admin", "node --enable-source-maps build/test-data/setupTestData")
+    psql(ADMIN_MEMBER_ACTIVITY_SQL, database=checkout.admin_db)
+    admin_seeded_stamp(checkout).touch()
+
+
+def ensure_trials_databases(checkout, services):
+    stamps = {
+        checkout.spicedb_db: checkout.stack_dir / "spicedb-relationships-imported",
+        checkout.admin_db: admin_seeded_stamp(checkout),
+        checkout.studies_db: None,
+    }
+    owners = {checkout.spicedb_db: "spicedb", checkout.admin_db: "admin", checkout.studies_db: "studies"}
+    for name, stamp in stamps.items():
+        if owners[name] in services and not database_exists(name):
+            psql(f'CREATE DATABASE "{name}"')
+            if stamp:
+                stamp.unlink(missing_ok=True)
+    if "admin" in services and mysql(
+            f"SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = '{checkout.admin_mysql_db}'") != "1":
+        mysql(f"CREATE DATABASE `{checkout.admin_mysql_db}`")
+        admin_seeded_stamp(checkout).unlink(missing_ok=True)
 
 
 def wait_for(condition, timeout, name, log_path, pid_path):
@@ -506,7 +717,8 @@ def base_service_spec(checkout, service, slot):
             "S3_PRESIGN_ENDPOINT_URL": S3_ENDPOINT,
             "FRONTEND_URL": frontend_url,
             "ALLOWED_ORIGINS": ",".join(
-                f"http://localhost:{port}" for port in (ports["frontend"], ports["e2e_frontend"], ports["shell"])
+                f"http://localhost:{port}"
+                for port in (ports["frontend"], ports["e2e_frontend"], ports["shell"], ports["shell_dev"])
             ),
             "PROM_RATE_LIMIT_MAX": "10000",
         })
@@ -552,6 +764,132 @@ def base_service_spec(checkout, service, slot):
             "command": "exec npm run dev",
             "env": {**base_env, **env},
             "ready": lambda: port_in_use(ports["codelist_grpc"]),
+            "timeout": 600,
+        }
+    shell_url = f"http://localhost:{ports['shell_dev']}"
+    trials_origins = ",".join(f"http://localhost:{port}" for port in (ports["shell_dev"], ports["frontend"]))
+    postgres = {
+        "POSTGRES_HOST": "localhost",
+        "POSTGRES_APP_HOST": "localhost",
+        "POSTGRES_PORT": str(PG_PORT),
+        "POSTGRES_USER": PG_SUPERUSER,
+        "POSTGRES_PASSWORD": PG_PASSWORD,
+    }
+    if service == "spicedb":
+        key = auth_environment(checkout)["SPICEDB_APP_GRPC_PRESHARED_KEY"]
+        command = shlex.join([
+            "spicedb", "serve", f"--grpc-preshared-key={key}", "--datastore-engine=postgres",
+            f"--datastore-conn-uri={spicedb_datastore_uri(checkout)}", f"--grpc-addr=127.0.0.1:{ports['spicedb_grpc']}",
+            "--http-enabled=false", "--metrics-enabled=false", "--dispatch-cluster-enabled=false",
+            "--telemetry-endpoint=", "--log-level=warn",
+        ])
+        return {
+            "cwd": checkout.root / "services" / "auth",
+            "command": f"exec {command}",
+            "env": base_env,
+            "ready": lambda: port_in_use(ports["spicedb_grpc"]),
+            "timeout": 60,
+        }
+    if service == "auth":
+        env = auth_environment(checkout)
+        env.update({
+            "SPICEDB_APP_GRPC_HOST": "127.0.0.1",
+            "SPICEDB_APP_GRPC_PORT": str(ports["spicedb_grpc"]),
+            "GRPC_PORT": str(ports["auth_grpc"]),
+            "GRAPHQL_PORT": str(ports["auth"]),
+        })
+        return {
+            "cwd": checkout.root / WORKSPACES[service],
+            "command": 'export PATH="$PWD/node_modules/.bin:$PATH" && npm run generate && npm run build-ts && exec node ./build',
+            "env": {**base_env, **env},
+            "ready": lambda: port_in_use(ports["auth_grpc"]),
+            "timeout": 600,
+        }
+    if service == "admin":
+        env = compose_environment(compose, "admin")
+        env.pop("DEBUG_MODE", None)
+        env.update(postgres)
+        env.update({
+            "POSTGRES_DATABASE": checkout.admin_db,
+            "MYSQL_HOST": "127.0.0.1",
+            "MYSQL_PORT": str(MYSQL_PORT),
+            "MYSQL_USER": "root",
+            "MYSQL_PASSWORD": MYSQL_ROOT_PASSWORD,
+            "MYSQL_DATABASE": checkout.admin_mysql_db,
+            "AUTH_SERVICE_GRPC_ADDRESS": f"localhost:{ports['auth_grpc']}",
+            "GRAPHQL_PORT": str(ports["admin"]),
+            "GRAPHQL_STANDALONE_PORT": str(ports["admin_api"]),
+            "GRPC_PORT": str(ports["admin_grpc"]),
+            "STUBBED_DEV_PERSONAS_HTTP_PORT": str(ports["admin_personas"]),
+            "FRONTEND_URL": shell_url,
+            "ALLOWED_ORIGINS": trials_origins,
+        })
+        return {
+            "cwd": checkout.root / WORKSPACES[service],
+            "command": ('export PATH="$PWD/node_modules/.bin:$PATH" && source scripts/get-local-db-url.sh && '
+                        "npm run generate && npm run migrate && npm run build-ts && exec node ./build"),
+            "env": {**base_env, **env},
+            "ready": lambda: port_in_use(ports["admin_grpc"]) and port_in_use(ports["admin_api"]),
+            "timeout": 600,
+        }
+    if service == "local-file-server":
+        env = compose_environment(compose, "local-file-server")
+        env.update({
+            "PORT": str(ports["local_file_server"]),
+            "STORAGE_PATH": str(checkout.stack_dir / "local-file-server"),
+            "RELEASE_NOTES_DIR": str(checkout.root / "verification" / "studies" / "release-notes"),
+            "VERIFICATION_REPORTS_DIR": str(checkout.root / "verification" / "studies" / "releases"),
+        })
+        return {
+            "cwd": checkout.root / "services" / "local-file-server",
+            "command": 'mkdir -p "$STORAGE_PATH" && exec go run .',
+            "env": {**base_env, **env},
+            "ready": lambda: port_in_use(ports["local_file_server"]),
+            "timeout": 300,
+        }
+    if service == "studies":
+        env = compose_environment(compose, "studies")
+        env.update(postgres)
+        file_server_url = f"http://localhost:{ports['local_file_server']}"
+        env.update({
+            "POSTGRES_DATABASE": checkout.studies_db,
+            "POSTGRES_APP_USER": STUDIES_APP_ROLE,
+            "ADMIN_SERVICE_GRPC_ADDRESS": f"localhost:{ports['admin_grpc']}",
+            "AUTH_SERVICE_GRPC_ADDRESS": f"localhost:{ports['auth_grpc']}",
+            "CODELIST_SERVICE_GRPC_ADDRESS": f"localhost:{ports['codelist_grpc']}",
+            "GRAPHQL_STANDALONE_PORT": str(ports["studies"]),
+            "GRPC_PORT": str(ports["studies_grpc"]),
+            "LOCAL_FILE_SERVER_PUBLIC_URL": file_server_url,
+            "LOCAL_FILE_SERVER_INTERNAL_URL": file_server_url,
+            "FRONTEND_URL": shell_url,
+            "SURVEY_URL": f"{shell_url}/surveys",
+            "ALLOWED_ORIGINS": trials_origins,
+        })
+        return {
+            "cwd": checkout.root / WORKSPACES[service],
+            "command": ('export PATH="$PWD/node_modules/.bin:$PATH" && source scripts/get-local-db-url.sh && '
+                        "npm run generate && npm run migrate && (npm run generate:watch &) && exec npm run dev:watch"),
+            "env": {**base_env, **env},
+            "ready": lambda: http_ok(f"http://localhost:{ports['studies']}/health"),
+            "timeout": 900,
+        }
+    if service == "shell":
+        studies_url = f"http://localhost:{ports['studies']}"
+        env = {
+            "VITE_STUDIES_API_URL": studies_url,
+            "VITE_STUDIES_BACKOFFICE_GRAPHQL_URI": f"{studies_url}/graphql-backoffice",
+            "VITE_ADMIN_API_URL": f"http://localhost:{ports['admin_api']}",
+            "VITE_STUBBED_DEV_PERSONAS_URL": f"http://localhost:{ports['admin_personas']}",
+            "VITE_REGISTRIES_URL": frontend_url,
+            "VITE_REGISTRIES_GRAPHQL_URI": f"{registries_url}/graphql",
+            "VITE_REGISTRIES_GRAPHQL_PROM_URI": f"{registries_url}/graphql-prom",
+            "VITE_SURVEY_URL": f"{shell_url}/surveys",
+        }
+        return {
+            "cwd": checkout.root / WORKSPACES[service],
+            "command": f"npm run generate && exec node_modules/.bin/vite dev --port {ports['shell_dev']} --strictPort",
+            "env": {**base_env, **env},
+            "ready": lambda: http_ok(shell_url),
             "timeout": 600,
         }
     raise StackError(f"unknown service: {service}")
@@ -834,6 +1172,10 @@ def spawn_services(checkout, slot, services):
         if service == "registries":
             checkout.stack_dir.mkdir(parents=True, exist_ok=True)
             checkout.generated_stamp.touch()
+        if service == "spicedb":
+            migrate_spicedb(checkout)
+        if service == "admin":
+            prepare_admin_databases(checkout, slot)
         spec = service_spec(checkout, service, slot)
         log(f"Starting {service}...")
         spawn(spec["command"], spec["cwd"], spec["env"], checkout.log_file(service), checkout.pid_file(service))
@@ -876,6 +1218,38 @@ def touch_activity(checkout):
     (checkout.stack_dir / "last-active").touch()
 
 
+def with_required_services(services):
+    wanted = []
+
+    def add(service):
+        for required in REQUIRED_SERVICES.get(service, ()):
+            add(required)
+        if service not in wanted:
+            wanted.append(service)
+
+    for service in services:
+        add(service)
+    return wanted
+
+
+def after_ready(checkout, slot, service):
+    if service == "spicedb":
+        write_spicedb_schema(checkout, slot)
+    if service == "admin":
+        seed_admin(checkout, slot)
+
+
+def start_in_stages(checkout, slot, services):
+    for stage in STARTUP_STAGES:
+        batch = [service for service in stage if service in services]
+        spawn_services(checkout, slot, batch)
+        gates = [service for service in batch if service in ("spicedb", "auth", "admin")]
+        wait_ready(checkout, slot, gates)
+        for service in gates:
+            after_ready(checkout, slot, service)
+    wait_ready(checkout, slot, services)
+
+
 def command_up(args):
     services = []
     for name in args.services:
@@ -894,20 +1268,25 @@ def command_up(args):
     checkout = Checkout.current()
     ensure_postgres()
     write_test_env(checkout)
-    app_services = [service for service in SERVICES if service in services]
+    requested = with_required_services([service for service in services if service != "postgres"])
+    app_services = [service for service in SERVICES if service in requested]
     if not app_services:
         log(f"PostgreSQL is running on localhost:{PG_PORT}.")
         log(f"Backend tests use {checkout.test_db} through services/registries/.env.test.local.")
         return
     for service in app_services:
-        directory = checkout.root / WORKSPACES[service]
-        if (read_process(checkout.pid_file(service)) and (directory / "package-lock.json").is_file()
-                and not installed_matches_lockfile(directory)):
+        directory = checkout.root / WORKSPACES.get(service, "")
+        if (service in WORKSPACES and read_process(checkout.pid_file(service))
+                and (directory / "package-lock.json").is_file() and not installed_matches_lockfile(directory)):
             log(f"Stopping {service}: its dependencies no longer match package-lock.json.")
             stop_process(checkout.pid_file(service))
-    ensure_dependencies(checkout, [WORKSPACES[service] for service in app_services])
+    ensure_dependencies(checkout, [WORKSPACES[service] for service in app_services if service in WORKSPACES])
     if "registries" in app_services:
         ensure_admin_mock()
+    if "spicedb" in app_services:
+        ensure_commit_timestamps()
+    if "admin" in app_services:
+        ensure_mysql()
     database_state = "existing"
     with file_lock("slots"):
         slot = choose_slot(checkout, args.slot)
@@ -918,18 +1297,21 @@ def command_up(args):
             database_state = ensure_registries_database(checkout)
         if "codelist" in app_services and not database_exists(checkout.codelist_db):
             psql(f'CREATE DATABASE "{checkout.codelist_db}"')
+        ensure_trials_databases(checkout, app_services)
         log(f"Checkout: {checkout.id} (slot {slot})")
-        spawn_services(checkout, slot, app_services)
+        spawn_services(checkout, slot, [service for service in STARTUP_STAGES[0] if service in app_services])
     touch_activity(checkout)
     render_context(checkout.root)
-    wait_ready(checkout, slot, app_services)
+    start_in_stages(checkout, slot, app_services)
     if "registries" in app_services:
         if database_state == "migrated" and seed(checkout, slot):
             snapshot_seeded_template(checkout, slot)
     ports = ports_for(slot)
+    if "shell" in app_services:
+        log(f"Shell is running at http://localhost:{ports['shell_dev']}/en")
     if "registries-frontend" in app_services:
-        log(f"Stack is running at http://localhost:{ports['frontend']}/en/registries")
-    else:
+        log(f"Registries is running at http://localhost:{ports['frontend']}/en/registries")
+    if "shell" not in app_services and "registries-frontend" not in app_services:
         log("Stack is running.")
 
 
@@ -970,8 +1352,12 @@ def drop_checkout_databases(checkout):
     if not PG_DATA.is_dir():
         return
     ensure_postgres()
-    for name in (checkout.registries_db, checkout.test_db, checkout.codelist_db):
+    for name in (checkout.registries_db, checkout.test_db, checkout.codelist_db, checkout.spicedb_db,
+                 checkout.admin_db, checkout.studies_db):
         drop_database(name)
+    if (MYSQL_DATA / "mysql").is_dir():
+        ensure_mysql()
+        mysql(f"DROP DATABASE IF EXISTS `{checkout.admin_mysql_db}`")
 
 
 def command_destroy(args):
@@ -995,6 +1381,7 @@ def command_list(args):
     log(f"Shared PostgreSQL: {'running on localhost:' + str(PG_PORT) if postgres_running() else 'stopped'}")
     admin_mock = read_process(SHARED_DIR / "admin-mock.json")
     log(f"Admin mock: {'running on :' + str(ADMIN_MOCK_GRAPHQL_PORT) + ' and :' + str(ADMIN_MOCK_GRPC_PORT) if admin_mock else 'stopped'}")
+    log(f"Shared MySQL: {'running on localhost:' + str(MYSQL_PORT) if mysql_running() else 'stopped'}")
     log("")
     found = False
     for stack_dir in stack_dirs():
@@ -1006,6 +1393,8 @@ def command_list(args):
         ports = ports_for(int(slot_text))
         log(f"  Slot {slot_text}: {stack_dir.name} ({recorded_checkout(stack_dir)})")
         log(f"    Services: {', '.join(running)}")
+        if "shell" in running:
+            log(f"    Shell:    http://localhost:{ports['shell_dev']}/en")
         if "registries-frontend" in running:
             log(f"    Frontend: http://localhost:{ports['frontend']}/en/registries")
         if "registries" in running:
@@ -1054,6 +1443,8 @@ def command_restart(args):
     ensure_postgres()
     if "registries" in services:
         ensure_admin_mock()
+    if "admin" in services:
+        ensure_mysql()
     start_services(checkout, slot, services)
     touch_activity(checkout)
 

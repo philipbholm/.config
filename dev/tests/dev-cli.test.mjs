@@ -344,9 +344,9 @@ test("Reject the patient services before starting anything", (t) => {
 test("Reject an unknown stack service before starting anything", (t) => {
   const f = fixture(t);
   ledidiCheckout(f);
-  const result = f.run(["stack", "up", "studies"], f.repo);
+  const result = f.run(["stack", "up", "billing"], f.repo);
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /studies/);
+  assert.match(result.stderr, /billing/);
   assert.deepEqual(f.calls(), []);
 });
 
