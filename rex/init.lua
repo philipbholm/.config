@@ -48,3 +48,8 @@ rex.bind("ctrl+l", "pane.focus", { direction = "right", wrap = false })
 
 rex.bind("cmd+k", "com.superlogical.terminal.clear")
 rex.bind("shift+cmd+k", "session.switch")
+
+rex.bind("ctrl+shift+h", "pane.move", { direction = "left" })
+rex.bind("ctrl+shift+j", "pane.move", { direction = "down" })
+rex.bind("ctrl+shift+k", "pane.move", { direction = "up" })
+rex.bind("ctrl+shift+l", "pane.move", { direction = "right" })
