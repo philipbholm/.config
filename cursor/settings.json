@@ -158,7 +158,7 @@
   "java.jdt.ls.vmargs": "-XX:+UseParallelGC -XX:GCTimeRatio=4 -XX:AdaptiveSizePolicyWeight=90 -Dsun.zip.disableMemoryMapping=true -Xmx4G -Xms100m -Xlog:disable",
   "java.jdt.ls.lombokSupport.enabled": true,
   "workbench.preferredLightColorTheme": "Cursor Light",
-  "workbench.preferredHighContrastLightColorTheme": "Cursor Light",
+  "workbench.preferredHighContrastLightColorTheme": "Cursor Light High Contrast",
   "workbench.preferredHighContrastColorTheme": "Cursor Dark",
   "window.autoDetectColorScheme": true,
   "workbench.preferredDarkColorTheme": "Default Dark+",
