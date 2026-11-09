@@ -60,11 +60,13 @@ cat <<'EOF'
 Work setup complete. Manual follow-up:
 
   1. Set up Karabiner-Elements, AeroSpace, and Raycast
-  2. Restore ~/.ssh keys (github_work, bitbucket), then re-run so the work
+  2. Install Rex (it is not on Homebrew yet), then re-run this installer so
+     it sets up the Rex agent skill and terminal type
+  3. Restore ~/.ssh keys (github_work, bitbucket), then re-run so the work
      signing key is trusted for signature verification
-  3. Create ~/.config/zsh/.zsh_secrets (incl. DD_API_KEY / DD_APP_KEY)
-  4. Sign in to GitHub: gh auth login
-  5. Install Docker Desktop only to run the patient services; dev stack runs without it
-  6. Sign in to Cursor, Claude, Slack, AWS VPN, etc.
-  7. Reload shell: exec zsh -l
+  4. Create ~/.config/zsh/.zsh_secrets (incl. DD_API_KEY / DD_APP_KEY)
+  5. Sign in to GitHub: gh auth login
+  6. Install Docker Desktop only to run the patient services; dev stack runs without it
+  7. Sign in to Cursor, Claude, Slack, AWS VPN, etc.
+  8. Reload shell: exec zsh -l
 EOF

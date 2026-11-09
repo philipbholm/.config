@@ -299,6 +299,21 @@ setup_macos_defaults() {
   killall ControlCenter &>/dev/null || true
 }
 
+setup_rex() {
+  local rex
+  rex=$(command -v rex || true)
+  if [[ -z "$rex" ]]; then
+    rex="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+  fi
+  if [[ ! -x "$rex" ]]; then
+    echo "Rex is not installed — skipping its agent skill and terminal type."
+    return 0
+  fi
+  echo "Setting up Rex agent skill and terminal type..."
+  "$rex" --autostart=false skill setup
+  "$rex" --autostart=false terminfo setup --entry-only
+}
+
 cleanup_stale() {
   # tmux 3.1+ reads from ~/.config/tmux/tmux.conf natively
   if [[ -L ~/.tmux.conf ]]; then
@@ -403,6 +418,7 @@ run_core() {
   link_core
   setup_allowed_signers
   setup_launch_agents "$DOTFILES/launchd"
+  setup_rex
   setup_theme
   cleanup_stale
   install_zsh_autosuggestions

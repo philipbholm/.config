@@ -11,6 +11,7 @@ This repo currently manages:
 - Homebrew packages and VS Code/Cursor extensions via a core [Brewfile](/Users/philip/.config/Brewfile) plus per-profile [Brewfile.work](/Users/philip/.config/Brewfile.work) and [Brewfile.personal](/Users/philip/.config/Brewfile.personal)
 - Shell config in [zsh/.zshrc](/Users/philip/.config/zsh/.zshrc) — git aliases, dev tool wrappers, Omarchy-style aliases (`n`, `g`, `d`, `t`), tmux layout functions (`tdl`, `tdlm`, `tsl`), and tool inits (eza, zoxide, fzf, starship, mise)
 - Terminal config in [alacritty/alacritty.toml](/Users/philip/.config/alacritty/alacritty.toml) — JetBrainsMono Nerd Font, light/dark themes, Option-as-Alt for tmux
+- Rex config in [rex/init.lua](/Users/philip/.config/rex/init.lua) — the tmux bindings moved to Rex, plus the ssh guard [rex/ssh_config](/Users/philip/.config/rex/ssh_config) that `rex terminfo setup` wrote
 - Tmux config in [tmux/tmux.conf](/Users/philip/.config/tmux/tmux.conf) — Omarchy-style bindings (Ctrl+Space prefix, vim pane nav, Alt window/session nav, vi copy mode, vim-tmux-navigator, blue status bar)
 - Neovim config in [nvim/](/Users/philip/.config/nvim/) — LazyVim with Tokyo Night theme and vim-tmux-navigator
 - Cursor config in [cursor/settings.json](/Users/philip/.config/cursor/settings.json) and [cursor/keybindings.json](/Users/philip/.config/cursor/keybindings.json)
@@ -25,6 +26,7 @@ This repo does not fully manage:
 - 1Password/logins
 - macOS system settings
 - Docker Desktop installation
+- Rex installation (not on Homebrew yet); once Rex is installed, the installer runs `rex skill setup` and `rex terminfo setup`
 - Bun install state
 - private secrets in `~/.config/zsh/.zsh_secrets`
 
