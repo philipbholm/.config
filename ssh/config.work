@@ -1,3 +1,6 @@
+# Added by "rex terminfo setup". Remove it with "rex terminfo remove".
+Include "/Users/philip/.config/rex/ssh_config"
+
 Host github.com
     HostName github.com
     IdentityFile ~/.ssh/github_work
