@@ -17,6 +17,9 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import node_version
+
 DEV_DIR = Path(__file__).resolve().parent.parent
 STACKS_DIR = Path(os.environ.get("DEV_STACKS_DIR", Path.home() / "work" / ".dev-stacks"))
 SHARED_DIR = STACKS_DIR / ".shared"
@@ -91,6 +94,13 @@ class StackError(Exception):
 
 def log(message):
     print(message, flush=True)
+
+
+def node_environment(directory, env=None):
+    try:
+        return node_version.environment(directory, os.environ if env is None else env, log)
+    except node_version.NodeVersionError as error:
+        raise StackError(str(error)) from None
 
 
 def slugify(name):
@@ -681,6 +691,8 @@ def registries_command(checkout):
 
 def service_spec(checkout, service, slot):
     spec = base_service_spec(checkout, service, slot)
+    if service in WORKSPACES:
+        spec["env"] = node_environment(spec["cwd"], spec["env"])
     try:
         overrides = json.loads((checkout.stack_dir / "overrides.json").read_text()).get(service, {})
     except FileNotFoundError:
@@ -968,7 +980,8 @@ def npm(directory, *args):
     lockfile = directory / "package-lock.json"
     original = lockfile.read_bytes()
     try:
-        return subprocess.run(["npm", *args, "--no-audit", "--no-fund", "--loglevel=warn"], cwd=directory).returncode == 0
+        return subprocess.run(["npm", *args, "--no-audit", "--no-fund", "--loglevel=warn"], cwd=directory,
+                              env=node_environment(directory)).returncode == 0
     finally:
         if lockfile.read_bytes() != original:
             lockfile.write_bytes(original)
@@ -1064,7 +1077,8 @@ def ensure_registries_database(checkout):
             result = subprocess.run(
                 ["npx", "prisma", "migrate", "deploy"],
                 cwd=checkout.root / "services" / "registries",
-                env={**os.environ, "POSTGRES_URL": postgres_url(building)},
+                env=node_environment(checkout.root / "services" / "registries",
+                                     {**os.environ, "POSTGRES_URL": postgres_url(building)}),
                 capture_output=True, text=True,
             )
             if result.returncode != 0:
@@ -1318,7 +1332,7 @@ def command_up(args):
 def generate(checkout, workspace):
     log(f"{workspace}: npm run generate...")
     result = subprocess.run(["npm", "run", "generate", "--if-present"], cwd=checkout.root / workspace,
-                            capture_output=True, text=True)
+                            env=node_environment(checkout.root / workspace), capture_output=True, text=True)
     if result.returncode != 0:
         raise StackError(f"npm run generate failed in {workspace}:\n{result.stdout[-3000:]}{result.stderr[-3000:]}")
 

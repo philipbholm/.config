@@ -3,6 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$SCRIPT_DIR/lib/cli.sh"
+. "$SCRIPT_DIR/lib/node.sh"
 dev_help_if_requested workspace-prepare "$@"
 
 usage() {
@@ -70,17 +71,19 @@ add_workspace() {
 
 install_workspace() {
     local ws=$1
+    local node_path=$2
 
     # `npm ci` needs a lockfile, and packages/components has none — `packages/`
     # gitignores them, so don't write one either.
     if [ -f "$REPO_ROOT/$ws/package-lock.json" ]; then
-        (cd "$REPO_ROOT/$ws" && npm ci --loglevel=warn)
+        (cd "$REPO_ROOT/$ws" && PATH=$node_path npm ci --loglevel=warn)
     else
-        (cd "$REPO_ROOT/$ws" && npm install --no-package-lock --loglevel=warn)
+        (cd "$REPO_ROOT/$ws" && PATH=$node_path npm install --no-package-lock --loglevel=warn)
     fi
 }
 
 install_workspaces=()
+node_paths=()
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -109,9 +112,14 @@ fi
 step "Installing npm dependencies"
 
 failed_workspaces=()
-for ws in "${install_workspaces[@]}"; do
+for index in "${!install_workspaces[@]}"; do
+    ws=${install_workspaces[$index]}
     echo "  $ws ..."
-    install_workspace "$ws" || failed_workspaces+=("$ws")
+    node_paths[$index]=$(dev_node_path "$REPO_ROOT/$ws") || {
+        failed_workspaces+=("$ws")
+        continue
+    }
+    install_workspace "$ws" "${node_paths[$index]}" || failed_workspaces+=("$ws")
 done
 
 # Keep going through the whole list first: a failure in one workspace says
@@ -121,9 +129,10 @@ if [ "${#failed_workspaces[@]}" -gt 0 ]; then
 fi
 
 step "Generating types in selected workspaces"
-for ws in "${install_workspaces[@]}"; do
+for index in "${!install_workspaces[@]}"; do
+    ws=${install_workspaces[$index]}
     echo "  $ws ..."
-    (cd "$REPO_ROOT/$ws" && npm run generate --if-present) || fail "generate failed in $ws"
+    (cd "$REPO_ROOT/$ws" && PATH=${node_paths[$index]} npm run generate --if-present) || fail "generate failed in $ws"
 done
 
 echo ""

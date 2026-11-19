@@ -9,6 +9,7 @@ while [[ -L "$script_path" ]]; do
 done
 SCRIPT_DIR=$(cd "$(dirname "$script_path")" && pwd)
 . "$SCRIPT_DIR/lib/cli.sh"
+. "$SCRIPT_DIR/lib/node.sh"
 . "$SCRIPT_DIR/lib/checkout.sh"
 
 if [[ $# -eq 0 || "${1:-}" == --help || "${1:-}" == -h ]]; then
@@ -58,6 +59,8 @@ done
 echo "Storybook: $checkout (slot $slot)"
 echo "URL: http://localhost:$port"
 echo "Press Ctrl-C to stop Storybook."
+node_path=$(dev_node_path "$workspace") || exit 1
 cd "$workspace"
 export STORYBOOK_REGISTRIES_PORT=$port
+export PATH=$node_path
 exec npm run storybook

@@ -34,6 +34,7 @@ class E2ETest(unittest.TestCase):
         (self.dev / "stack.sh").write_text('''#!/bin/bash
 set -euo pipefail
 echo "$*" > "$TEST_STACK_CALL"
+echo "$PATH" > "$TEST_STACK_CALL.path"
 [[ "${TEST_STACK_FAIL:-0}" == 0 ]] || exit 9
 mkdir -p "$DEV_STACKS_DIR/feature"
 echo 6 > "$DEV_STACKS_DIR/feature/worktree-slot"
@@ -47,7 +48,7 @@ sys.exit(int(os.environ.get("TEST_PREFLIGHT_FAIL", "0")))
         npm.write_text(f"#!{sys.executable}\n" + '''import json, os, sys
 from pathlib import Path
 Path(os.environ["TEST_NPM_CALL"]).write_text(json.dumps({
-    "args": sys.argv[1:], "cwd": os.getcwd(),
+    "args": sys.argv[1:], "cwd": os.getcwd(), "path": os.environ["PATH"],
     "urls": {name: os.environ[name] for name in ["E2E_API_URL", "VITE_REGISTRIES_API_URL", "FRONTEND_BASE_URL", "REGISTRIES_BASE_URL"]}
 }))
 sys.exit(int(os.environ.get("TEST_NPM_EXIT", "0")))
@@ -55,6 +56,7 @@ sys.exit(int(os.environ.get("TEST_NPM_EXIT", "0")))
         npm.chmod(0o755)
         self.env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}",
                     "DEV_STACKS_DIR": str(self.root / "stacks"),
+                    "NVM_DIR": str(self.root / "nvm"),
                     "TEST_STACK_CALL": str(self.root / "stack-call"),
                     "TEST_NPM_CALL": str(self.root / "npm-call"),
                     "E2E_API_URL": "http://localhost:4006/graphql",
@@ -92,6 +94,18 @@ sys.exit(int(os.environ.get("TEST_NPM_EXIT", "0")))
         self.assertEqual(recorded["urls"]["E2E_API_URL"], "http://localhost:4006/graphql")
         self.assertEqual(recorded["urls"]["FRONTEND_BASE_URL"], "http://localhost:3004")
         self.assertEqual(recorded["args"], ["run", "test:e2e", "--", "--project=chromium"])
+
+    def test_run_playwright_with_the_frontend_node_and_the_stack_without_it(self):
+        node_bin = self.root / "nvm/versions/node/v24.22.1/bin"
+        node_bin.mkdir(parents=True)
+        (node_bin / "node").touch()
+        (self.workspace / "package.json").write_text(json.dumps({"engines": {"node": "~24.22.1"}}))
+        result = self.run_e2e()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("apps/registries-frontend: Node v24.22.1 for ~24.22.1", result.stderr)
+        recorded = json.loads((self.root / "npm-call").read_text())
+        self.assertEqual(recorded["path"], f"{node_bin}:{self.env['PATH']}")
+        self.assertEqual((self.root / "stack-call.path").read_text().strip(), self.env["PATH"])
 
     def test_stop_before_npm_when_startup_or_readiness_fails(self):
         for variable in ["TEST_STACK_FAIL", "TEST_PREFLIGHT_FAIL"]:

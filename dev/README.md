@@ -58,7 +58,29 @@ node --test dev/tests/*.test.mjs
 python3 -B dev/tests/session-search.test.py
 python3 -B dev/tests/stack.test.py
 python3 -B dev/tests/test-e2e.test.py
+python3 -B dev/tests/node-version.test.py
 ```
+
+## Node versions
+
+Every npm, npx and service command that `dev` runs in a workspace gets that
+workspace's Node version first on `PATH`. The rest of the `dev` run keeps the
+caller's `PATH`, so `dev test e2e --shell` runs registries on Node 26 and
+Playwright on Node 24. `lib/node_version.py` chooses the version, and
+`lib/node.sh` calls it from the shell scripts:
+
+1. The requirement is the workspace's `.nvmrc`, else `engines.node` in its
+   `package.json`. `apps/shell` has neither and uses the requirement of
+   `apps/registries-frontend`. Other workspaces without one keep the `PATH` node.
+2. The version is the highest one under `~/.nvm/versions/node` that satisfies
+   the requirement (`~24.22.1`, `>=26.13.0`, `^24.1.0`, `24`, `24.x`, exact
+   versions, `||` and space-separated comparators).
+3. When none satisfies it, `nvm install` installs one (`~24.22.1` installs
+   `24.22`, `>=26.13.0` installs `26`). When nvm is missing or fails, the
+   command stops and names the workspace, the requirement and the install command.
+
+Each workspace logs one line, for example
+`apps/registries-frontend: Node v24.22.1 for ~24.22.1 (package.json engines)`.
 
 ## `dev stack` — Unified Dev Stack Manager
 

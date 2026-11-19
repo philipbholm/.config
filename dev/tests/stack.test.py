@@ -33,7 +33,8 @@ class StackTest(unittest.TestCase):
         self.stack = load_stack(self.root / "stacks", self.repo)
         self.stack.log = lambda message: None
         for name, value in {"port_in_use": lambda port: False, "render_context": lambda root: None,
-                            "read_process": lambda path: Path(path).exists() or None}.items():
+                            "read_process": lambda path: Path(path).exists() or None,
+                            "node_environment": lambda directory, env=None: {"NODE_FOR": str(directory)}}.items():
             patcher = mock.patch.object(self.stack, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -95,6 +96,13 @@ class StackTest(unittest.TestCase):
         self.stack.write_vite_stack_config(checkout)
         exclude = (self.repo / ".git/info/exclude").read_text().splitlines()
         self.assertEqual(exclude.count("/apps/registries-frontend/vite.config.stack.ts"), 1)
+
+    def test_run_each_service_with_the_node_of_its_own_workspace(self):
+        checkout = self.worktree("node-versions")
+        (checkout.root / "docker-compose.yml").write_text(
+            "services:\n  codelist:\n    environment:\n      - PORT=4005\n")
+        spec = self.stack.service_spec(checkout, "codelist", 3)
+        self.assertEqual(spec["env"], {"NODE_FOR": str(checkout.root / "services/codelist")})
 
     def test_database_names_stay_within_the_postgres_limit(self):
         self.assertEqual(self.stack.database_name("registries", "fix-login"), "registries_fix_login")
@@ -191,7 +199,8 @@ class StackTest(unittest.TestCase):
         directory = self.root / "workspace"
         directory.mkdir()
         (directory / "package-lock.json").write_text("original")
-        def rewrite(command, cwd):
+        def rewrite(command, cwd, env):
+            self.assertEqual(env, {"NODE_FOR": str(directory)})
             (Path(cwd) / "package-lock.json").write_text("rewritten")
             return subprocess.CompletedProcess(command, 0)
         with mock.patch.object(self.stack.subprocess, "run", rewrite):

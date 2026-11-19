@@ -4,6 +4,7 @@ set -euo pipefail
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$SCRIPT_DIR/lib/cli.sh"
 . "$SCRIPT_DIR/lib/checkout.sh"
+. "$SCRIPT_DIR/lib/node.sh"
 dev_help_if_requested test "$@"
 
 suite=test:e2e
@@ -20,6 +21,8 @@ repo_root=$(git rev-parse --show-toplevel 2>/dev/null) || dev_cli_error "not ins
 workspace="$repo_root/apps/registries-frontend"
 [[ -f "$workspace/playwright.config.ts" ]] || dev_cli_error "this checkout has no registries Playwright configuration"
 [[ "$suite" != test:e2e:shell || -f "$workspace/playwright.shell.config.ts" ]] || dev_cli_error "this checkout has no shell Playwright configuration"
+
+node_path=$(dev_node_path "$workspace") || exit 1
 
 cd "$repo_root"
 bash "$SCRIPT_DIR/stack.sh" up registries codelist -d
@@ -42,4 +45,5 @@ python3 "$SCRIPT_DIR/lib/e2e-preflight.py"
 echo "E2E frontend: $FRONTEND_BASE_URL"
 echo "E2E API: $E2E_API_URL"
 cd "$workspace"
+export PATH=$node_path
 exec npm run "$suite" -- "$@"
