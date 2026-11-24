@@ -89,11 +89,13 @@ HELP
             cat <<'HELP'
 Usage: dev test e2e [--shell] -- [Playwright arguments]
 
-Start registries, codelist and their dependencies.
-Check GraphQL readiness and run the registries package's test:e2e script.
---shell selects test:e2e:shell. Arguments after -- go to Playwright unchanged.
-Browser requests and fixture setup use this checkout's API URL, overriding
-inherited URL variables. Preview ports are 3004 and (with --shell) 3010 plus
+Start registries, codelist, patient-bff, the shared S3 mock and their
+dependencies. Check GraphQL readiness and run the registries package's
+test:e2e script. --shell selects test:e2e:shell. Arguments after -- go to
+Playwright unchanged. Browser requests and fixture setup use this checkout's
+API URL, codelist gRPC address (E2E_CODELIST_API_ADDRESS) and patient-bff URL
+(PATIENT_BFF_URL), overriding inherited variables. Survey code links come from
+registries, so registries must have started with this stack's patient-bff URL. Preview ports are 3004 and (with --shell) 3010 plus
 the stack slot offset. Occupied preview ports fail before frontend startup.
 Prepare frontend dependencies first with dev workspace prepare; this command
 does not install packages. All three agent harnesses use the same command.
@@ -104,36 +106,43 @@ HELP
 Usage: dev stack <action> [arguments]
 
 Services run as processes on this Mac. All checkouts share one PostgreSQL on
-localhost:5432, one MySQL on localhost:3336 (for admin), and one admin mock on
-ports 4054 and 50004 (for registries).
+localhost:5432, one MySQL on localhost:3336 (for admin), one admin mock on
+ports 4054 and 50004 (for registries), one S3 mock on ports 9090 and 9191, and
+one mock Helsenorge OIDC IdP on port 9443 (for patient-bff).
 
   up [--slot N] [services...]
       Start services and wait until they are ready. Services: registries,
       registries-frontend, codelist, spicedb, auth, admin, local-file-server,
-      studies, shell, and postgres for the database alone. A service starts
-      the services it needs: shell starts the whole Trials, settings and
-      internal-admin stack. No services means registries and
-      registries-frontend. The first start for a set of migrations builds a
-      template database; later checkouts copy it with the Analysis test
-      registry already seeded. The first admin start seeds the test users,
-      customers and workspaces. Also writes services/registries/.env.test.local
-      for the backend suite. Needs brew install mysql@8.0 go
-      authzed/tap/spicedb authzed/tap/zed for the Trials services.
+      studies, shell, patient-bff, s3mock for the shared S3 mock, and postgres
+      for the database alone. A service starts the services it needs: shell
+      starts the whole Trials, settings and internal-admin stack, and
+      patient-bff starts registries and mock-helsenorge-oidc. No services means registries and
+      registries-frontend; file uploads and exports also need s3mock. The
+      first start for a set of migrations builds a template database; later
+      checkouts copy it with the Analysis test registry already seeded. The
+      first admin start seeds the test users, customers and workspaces. Also
+      writes services/registries/.env.test.local for the backend suite. Needs
+      brew install mysql@8.0 go authzed/tap/spicedb authzed/tap/zed for the
+      Trials services. The first s3mock start downloads the S3Mock jar and a
+      Java runtime, both checked against pinned SHA-256 sums.
       --slot selects worktree slot 1-9.
   prepare  Make this checkout ready for tests without starting services: start
       PostgreSQL, write services/registries/.env.test.local, install
       registries and registries-frontend dependencies from the cache, and run
       their generate scripts. dev worktree create runs it for Ledidi.
   down     Stop this checkout's services; keep its databases. stop is an alias.
+      The shared services and mocks, including the S3 files, keep running.
   destroy [--yes]
       Stop the services and delete this checkout's databases and slot.
       Prompts in a terminal; requires --yes for non-interactive execution.
   list     List running stacks across checkouts; works outside a repository.
-  ps       Show this checkout's services, ports and log files.
+  ps       Show this checkout's services and the shared mocks, with ports and logs.
   logs [-f] [-n N] [services...]
-      Print service logs; -f follows them.
+      Print service logs; -f follows them. s3mock and mock-helsenorge-oidc
+      print the shared mock logs.
   restart [services...]
-      Restart services; no services means the running ones.
+      Restart services; no services means the running ones. s3mock and
+      mock-helsenorge-oidc restart the shared mock for every checkout.
   psql [--test] [psql arguments]
       Open this checkout's database, or its test database with --test.
   reap [--dry-run]

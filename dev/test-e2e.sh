@@ -25,7 +25,7 @@ workspace="$repo_root/apps/registries-frontend"
 node_path=$(dev_node_path "$workspace") || exit 1
 
 cd "$repo_root"
-bash "$SCRIPT_DIR/stack.sh" up registries codelist -d
+bash "$SCRIPT_DIR/stack.sh" up registries codelist patient-bff s3mock -d
 slot=$(dev_slot_for_repo "$repo_root")
 [[ "$slot" =~ ^[0-9]$ ]] || dev_cli_error "invalid stack slot"
 if dev_is_worktree_repo "$repo_root" && [[ "$slot" == 0 ]]; then
@@ -34,6 +34,8 @@ fi
 offset=$(( slot * 100 ))
 export VITE_REGISTRIES_API_URL="http://localhost:$(( DEV_REGISTRIES_BASE_PORT + offset ))"
 export E2E_API_URL="$VITE_REGISTRIES_API_URL/graphql"
+export E2E_CODELIST_API_ADDRESS="localhost:$(( DEV_CODELIST_GRPC_BASE_PORT + offset ))"
+export PATIENT_BFF_URL="http://localhost:$(( DEV_PATIENT_BFF_BASE_PORT + offset ))"
 export REGISTRIES_BASE_URL="http://localhost:$(( DEV_FRONTEND_BASE_PORT + 1 + offset ))"
 export FRONTEND_BASE_URL="$REGISTRIES_BASE_URL"
 if [[ "$suite" == test:e2e:shell ]]; then
@@ -44,6 +46,8 @@ export PLAYWRIGHT_HTML_OPEN=never
 python3 "$SCRIPT_DIR/lib/e2e-preflight.py"
 echo "E2E frontend: $FRONTEND_BASE_URL"
 echo "E2E API: $E2E_API_URL"
+echo "E2E codelist gRPC: $E2E_CODELIST_API_ADDRESS"
+echo "E2E patient-bff: $PATIENT_BFF_URL"
 cd "$workspace"
 export PATH=$node_path
 exec npm run "$suite" -- "$@"

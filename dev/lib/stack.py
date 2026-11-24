@@ -36,7 +36,20 @@ APP_PASSWORD = "password"
 ADMIN_MOCK_DIR = DEV_DIR / "admin-mock"
 ADMIN_MOCK_GRAPHQL_PORT = 4054
 ADMIN_MOCK_GRPC_PORT = 50004
-S3_ENDPOINT = "http://localhost:9090"
+S3MOCK_HTTP_PORT = 9090
+S3MOCK_HTTPS_PORT = 9191
+S3_ENDPOINT = f"http://localhost:{S3MOCK_HTTP_PORT}"
+S3MOCK_DIR = SHARED_DIR / "s3mock"
+S3MOCK_VERSION = "5.2.3"
+S3MOCK_JAR_URL = ("https://repo1.maven.org/maven2/com/adobe/testing/s3mock/"
+                  f"{S3MOCK_VERSION}/s3mock-{S3MOCK_VERSION}-exec.jar")
+S3MOCK_JAR_SHA256 = "9e596d3b42968faaad96bf5bcaf61ab3e567d71146dfa07fde1d00ee20d631db"
+S3MOCK_JRE_RELEASE = "jdk-25.0.5+8-jre"
+S3MOCK_JRE_URL = ("https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5%2B8/"
+                  "OpenJDK25U-jre_aarch64_mac_hotspot_25.0.5_8.tar.gz")
+S3MOCK_JRE_SHA256 = "72ebd76b502c849e88dea39afae51baf5f82f2b5b1b6389c28ea707b20451bce"
+MOCK_OIDC_PORT = 9443
+MOCK_OIDC_WORKSPACE = "services/patient-bff/mock-idp"
 MYSQL_BIN = Path(os.environ.get("DEV_MYSQL_BIN", "/opt/homebrew/opt/mysql@8.0/bin"))
 MYSQL_DATA = SHARED_DIR / "mysql"
 MYSQL_PORT = 3336
@@ -61,21 +74,29 @@ ADMIN_GRPC_BASE_PORT = 50013
 AUTH_BASE_PORT = 4016
 AUTH_GRPC_BASE_PORT = 50016
 SPICEDB_GRPC_BASE_PORT = 50017
+PATIENT_BFF_BASE_PORT = 4010
+PATIENT_FRONTEND_BASE_PORT = 3015
 
 SERVICES = ("registries", "registries-frontend", "codelist", "spicedb", "auth", "admin",
-            "local-file-server", "studies", "shell")
+            "local-file-server", "studies", "shell", "patient-bff")
+SHARED_SERVICES = ("postgres", "s3mock", "mock-helsenorge-oidc")
+SHARED_MOCK_PORTS = {
+    "s3mock": (S3MOCK_HTTP_PORT, S3MOCK_HTTPS_PORT),
+    "mock-helsenorge-oidc": (MOCK_OIDC_PORT,),
+}
 DEFAULT_SERVICES = ("registries", "registries-frontend")
 REQUIRED_SERVICES = {
     "auth": ("spicedb",),
     "admin": ("auth",),
     "studies": ("admin", "auth", "codelist", "local-file-server"),
     "shell": ("studies", "admin", "registries", "registries-frontend"),
+    "patient-bff": ("registries",),
 }
 STARTUP_STAGES = (
     ("spicedb", "codelist", "local-file-server", "registries"),
     ("auth",),
     ("admin",),
-    ("studies", "registries-frontend", "shell"),
+    ("studies", "registries-frontend", "shell", "patient-bff"),
 )
 WORKSPACES = {
     "registries": "services/registries",
@@ -85,6 +106,7 @@ WORKSPACES = {
     "admin": "services/admin",
     "studies": "services/studies",
     "shell": "apps/shell",
+    "patient-bff": "services/patient-bff",
 }
 
 
@@ -136,6 +158,7 @@ class Checkout:
         self.admin_db = database_name("admin", self.id)
         self.admin_mysql_db = database_name("prjcts", self.id)
         self.studies_db = database_name("studies", self.id)
+        self.patient_bff_db = database_name("patient_bff", self.id)
 
     @classmethod
     def current(cls):
@@ -206,6 +229,8 @@ def ports_for(slot):
         "auth": AUTH_BASE_PORT + offset,
         "auth_grpc": AUTH_GRPC_BASE_PORT + offset,
         "spicedb_grpc": SPICEDB_GRPC_BASE_PORT + offset,
+        "patient_bff": PATIENT_BFF_BASE_PORT + offset,
+        "patient_frontend": PATIENT_FRONTEND_BASE_PORT + offset,
     }
 
 
@@ -221,6 +246,7 @@ def service_ports(service, slot):
         "local-file-server": [ports["local_file_server"]],
         "studies": [ports["studies"], ports["studies_grpc"]],
         "shell": [ports["shell_dev"]],
+        "patient-bff": [ports["patient_bff"]],
     }[service]
 
 
@@ -407,6 +433,101 @@ def ensure_admin_mock():
                  30, "admin mock", SHARED_DIR / "admin-mock.log", pid_path)
 
 
+def download_verified(url, sha256, target):
+    if target.exists():
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    partial = target.with_name(f"{target.name}.{os.getpid()}.part")
+    log(f"Downloading {url}...")
+    try:
+        result = subprocess.run(["curl", "-fsSL", "--retry", "2", "-o", str(partial), url],
+                                capture_output=True, text=True)
+        if result.returncode != 0:
+            raise StackError(f"downloading {url} failed: {result.stderr.strip()}")
+        actual = file_hash(partial)
+        if actual != sha256:
+            raise StackError(f"{url} has SHA-256 {actual}, not the pinned {sha256}")
+        partial.rename(target)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
+def s3mock_java():
+    home = S3MOCK_DIR / S3MOCK_JRE_RELEASE
+    java = home / "Contents" / "Home" / "bin" / "java"
+    if java.exists():
+        return java
+    if os.uname().machine != "arm64":
+        raise StackError(f"the S3 mock's pinned Java runtime is for arm64 Macs, not {os.uname().machine}")
+    archive = S3MOCK_DIR / f"{S3MOCK_JRE_RELEASE}.tar.gz"
+    download_verified(S3MOCK_JRE_URL, S3MOCK_JRE_SHA256, archive)
+    staging = S3MOCK_DIR / f"{S3MOCK_JRE_RELEASE}.{os.getpid()}"
+    shutil.rmtree(staging, ignore_errors=True)
+    staging.mkdir()
+    subprocess.run(["tar", "-xzf", str(archive), "-C", str(staging), "--strip-components", "1"], check=True)
+    staging.rename(home)
+    archive.unlink()
+    return java
+
+
+def shared_pid_file(name):
+    return SHARED_DIR / f"{name}.json"
+
+
+def shared_log_file(name):
+    return SHARED_DIR / f"{name}.log"
+
+
+def shared_mock_running(name):
+    return bool(read_process(shared_pid_file(name))) and port_in_use(SHARED_MOCK_PORTS[name][0])
+
+
+def claim_shared_mock_ports(name):
+    for port in SHARED_MOCK_PORTS[name]:
+        if port_in_use(port):
+            raise StackError(f"{name} port {port} is taken by {port_owner(port)}")
+
+
+def ensure_shared_mock(name, checkout):
+    {"s3mock": ensure_s3mock, "mock-helsenorge-oidc": ensure_mock_oidc}[name](checkout)
+
+
+def ensure_mock_oidc(checkout):
+    name = "mock-helsenorge-oidc"
+    with file_lock(name):
+        if shared_mock_running(name):
+            return
+        claim_shared_mock_ports(name)
+        ensure_dependencies(checkout, [MOCK_OIDC_WORKSPACE])
+        directory = checkout.root / MOCK_OIDC_WORKSPACE
+        log(f"Starting the mock Helsenorge OIDC IdP from {directory}...")
+        spawn("exec npm start", directory, node_environment(directory), shared_log_file(name), shared_pid_file(name))
+        wait_for(lambda: port_in_use(MOCK_OIDC_PORT), 120, "mock Helsenorge OIDC IdP", shared_log_file(name),
+                 shared_pid_file(name))
+
+
+def ensure_s3mock(checkout):
+    pid_path = shared_pid_file("s3mock")
+    log_path = shared_log_file("s3mock")
+    with file_lock("s3mock"):
+        if shared_mock_running("s3mock"):
+            return
+        claim_shared_mock_ports("s3mock")
+        java = s3mock_java()
+        jar = S3MOCK_DIR / f"s3mock-{S3MOCK_VERSION}-exec.jar"
+        download_verified(S3MOCK_JAR_URL, S3MOCK_JAR_SHA256, jar)
+        env = {
+            **os.environ,
+            **compose_environment(checkout.root / "docker-compose.yml", "s3mock"),
+            "COM_ADOBE_TESTING_S3MOCK_STORE_ROOT": str(S3MOCK_DIR / "data"),
+        }
+        command = shlex.join([str(java), "-Xmx512m", "-jar", str(jar), f"--http.port={S3MOCK_HTTP_PORT}",
+                              f"--server.port={S3MOCK_HTTPS_PORT}"])
+        log("Starting the S3 mock...")
+        spawn(f"exec {command}", S3MOCK_DIR, env, log_path, pid_path)
+        wait_for(lambda: http_ok(S3_ENDPOINT), 120, "S3 mock", log_path, pid_path)
+
+
 def ensure_commit_timestamps():
     if psql("SHOW track_commit_timestamp") == "on":
         return
@@ -584,6 +705,16 @@ def tail(path, lines):
 INTERPOLATION = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::?-([^}]*))?\}")
 
 
+def env_file_environment(path):
+    env = {}
+    for line in Path(path).read_text().splitlines():
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#"):
+            key, _, value = stripped.partition("=")
+            env[key] = value
+    return env
+
+
 def compose_environment(compose_file, service):
     lines = Path(compose_file).read_text().splitlines()
     env = {}
@@ -709,6 +840,7 @@ def base_service_spec(checkout, service, slot):
     base_env = {key: value for key, value in os.environ.items() if not key.startswith(("POSTGRES_", "VITE_"))}
     frontend_url = f"http://localhost:{ports['frontend']}"
     registries_url = f"http://localhost:{ports['registries']}"
+    patient_bff_url = f"http://localhost:{ports['patient_bff']}"
     if service == "registries":
         env = compose_environment(compose, "registries")
         env.update({
@@ -727,6 +859,7 @@ def base_service_spec(checkout, service, slot):
             "REGISTRIES_SERVICE_GRPC_ADDRESS": f"localhost:{ports['registries_grpc']}",
             "AWS_ENDPOINT_URL_S3": S3_ENDPOINT,
             "S3_PRESIGN_ENDPOINT_URL": S3_ENDPOINT,
+            "PATIENT_BFF_PUBLIC_URL": patient_bff_url,
             "FRONTEND_URL": frontend_url,
             "ALLOWED_ORIGINS": ",".join(
                 f"http://localhost:{port}"
@@ -787,6 +920,34 @@ def base_service_spec(checkout, service, slot):
         "POSTGRES_USER": PG_SUPERUSER,
         "POSTGRES_PASSWORD": PG_PASSWORD,
     }
+    if service == "patient-bff":
+        patient_frontend_url = f"http://localhost:{ports['patient_frontend']}"
+        e2e_compose = checkout.root / "docker-compose.e2e-patient.yml"
+        env = compose_environment(compose, "patient-bff")
+        env.update(compose_environment(e2e_compose, "patient-bff"))
+        env.update(env_file_environment(checkout.root / WORKSPACES[service] / "mock-idp" / "e2e-patient-bff.env"))
+        env.pop("PATIENT_BFF_LOCAL_URL", None)
+        for key in ("HELSENORGE_OIDC_DISCOVERY_URL", "HELSENORGE_TRAINING_OIDC_DISCOVERY_URL"):
+            env[key] = env[key].replace("host.docker.internal", "localhost")
+        env.update(postgres)
+        env.update({
+            "POSTGRES_DATABASE": checkout.patient_bff_db,
+            "POSTGRES_APP_USER": PG_SUPERUSER,
+            "POSTGRES_APP_PASSWORD": PG_PASSWORD,
+            "PORT": str(ports["patient_bff"]),
+            "REGISTRIES_GRPC_ADDRESS": f"localhost:{ports['registries_grpc']}",
+            "ALLOWED_ORIGINS": patient_frontend_url,
+            "PATIENT_FRONTEND_URL": patient_frontend_url,
+            "PATIENT_BFF_PUBLIC_URL": patient_bff_url,
+            "HELSENORGE_REDIRECT_URI": f"{patient_bff_url}/uthopp/callback",
+        })
+        return {
+            "cwd": checkout.root / WORKSPACES[service],
+            "command": "exec npm run dev",
+            "env": {**base_env, **env},
+            "ready": lambda: http_ok(f"{patient_bff_url}/health"),
+            "timeout": 600,
+        }
     if service == "spicedb":
         key = auth_environment(checkout)["SPICEDB_APP_GRPC_PRESHARED_KEY"]
         command = shlex.join([
@@ -1032,7 +1193,7 @@ def ensure_dependencies(checkout, workspaces):
 
 def prune_dependency_cache(live, dry_run):
     actions = []
-    for workspace in WORKSPACES.values():
+    for workspace in (*WORKSPACES.values(), MOCK_OIDC_WORKSPACE):
         wanted = {dependency_cache(workspace, root / workspace).name for root in live
                   if (root / workspace / "package-lock.json").is_file()}
         sets = cached_dependency_sets(workspace)
@@ -1271,22 +1432,28 @@ def command_up(args):
             continue
         if name.startswith("-"):
             raise StackError(f"unknown option for dev stack up: {name}")
-        if name != "postgres" and name not in SERVICES:
-            raise StackError(f"unknown service: {name} (choose from postgres, {', '.join(SERVICES)})")
+        if name not in SHARED_SERVICES and name not in SERVICES:
+            raise StackError(f"unknown service: {name} (choose from {', '.join(SHARED_SERVICES + SERVICES)})")
         if name not in services:
             services.append(name)
     if args.include_patient:
-        raise StackError("the patient services do not run natively yet")
+        raise StackError("patient-frontend does not run natively yet; start patient-bff with dev stack up patient-bff")
     if not services:
         services = list(DEFAULT_SERVICES)
     checkout = Checkout.current()
     ensure_postgres()
     write_test_env(checkout)
-    requested = with_required_services([service for service in services if service != "postgres"])
+    requested = with_required_services([service for service in services if service not in SHARED_SERVICES])
     app_services = [service for service in SERVICES if service in requested]
+    shared_mocks = [name for name in SHARED_MOCK_PORTS
+                    if name in services or (name == "mock-helsenorge-oidc" and "patient-bff" in app_services)]
+    for name in shared_mocks:
+        ensure_shared_mock(name, checkout)
     if not app_services:
         log(f"PostgreSQL is running on localhost:{PG_PORT}.")
         log(f"Backend tests use {checkout.test_db} through services/registries/.env.test.local.")
+        if "s3mock" in shared_mocks:
+            log(f"The S3 mock is running at {S3_ENDPOINT}.")
         return
     for service in app_services:
         directory = checkout.root / WORKSPACES.get(service, "")
@@ -1311,6 +1478,8 @@ def command_up(args):
             database_state = ensure_registries_database(checkout)
         if "codelist" in app_services and not database_exists(checkout.codelist_db):
             psql(f'CREATE DATABASE "{checkout.codelist_db}"')
+        if "patient-bff" in app_services and not database_exists(checkout.patient_bff_db):
+            psql(f'CREATE DATABASE "{checkout.patient_bff_db}"')
         ensure_trials_databases(checkout, app_services)
         log(f"Checkout: {checkout.id} (slot {slot})")
         spawn_services(checkout, slot, [service for service in STARTUP_STAGES[0] if service in app_services])
@@ -1325,6 +1494,10 @@ def command_up(args):
         log(f"Shell is running at http://localhost:{ports['shell_dev']}/en")
     if "registries-frontend" in app_services:
         log(f"Registries is running at http://localhost:{ports['frontend']}/en/registries")
+    if "patient-bff" in app_services:
+        log(f"patient-bff is running at http://localhost:{ports['patient_bff']}")
+    if "s3mock" in shared_mocks:
+        log(f"The S3 mock is running at {S3_ENDPOINT}.")
     if "shell" not in app_services and "registries-frontend" not in app_services:
         log("Stack is running.")
 
@@ -1367,7 +1540,7 @@ def drop_checkout_databases(checkout):
         return
     ensure_postgres()
     for name in (checkout.registries_db, checkout.test_db, checkout.codelist_db, checkout.spicedb_db,
-                 checkout.admin_db, checkout.studies_db):
+                 checkout.admin_db, checkout.studies_db, checkout.patient_bff_db):
         drop_database(name)
     if (MYSQL_DATA / "mysql").is_dir():
         ensure_mysql()
@@ -1396,6 +1569,8 @@ def command_list(args):
     admin_mock = read_process(SHARED_DIR / "admin-mock.json")
     log(f"Admin mock: {'running on :' + str(ADMIN_MOCK_GRAPHQL_PORT) + ' and :' + str(ADMIN_MOCK_GRPC_PORT) if admin_mock else 'stopped'}")
     log(f"Shared MySQL: {'running on localhost:' + str(MYSQL_PORT) if mysql_running() else 'stopped'}")
+    log(f"S3 mock: {'running on ' + S3_ENDPOINT if shared_mock_running('s3mock') else 'stopped'}")
+    log(f"Mock Helsenorge OIDC IdP: {'running on https://localhost:' + str(MOCK_OIDC_PORT) if shared_mock_running('mock-helsenorge-oidc') else 'stopped'}")
     log("")
     found = False
     for stack_dir in stack_dirs():
@@ -1413,6 +1588,8 @@ def command_list(args):
             log(f"    Frontend: http://localhost:{ports['frontend']}/en/registries")
         if "registries" in running:
             log(f"    GraphQL:  http://localhost:{ports['registries']}/graphql")
+        if "patient-bff" in running:
+            log(f"    Patient:  http://localhost:{ports['patient_bff']}")
     if not found:
         log("  No dev stacks running.")
 
@@ -1425,15 +1602,21 @@ def command_ps(args):
         state = f"running (pid {record['pid']})" if record else "stopped"
         ports = "no slot yet" if slot is None else ", ".join(str(port) for port in service_ports(service, slot))
         log(f"{service:20} {state:24} ports {ports}  log {checkout.log_file(service)}")
+    for name, mock_ports in SHARED_MOCK_PORTS.items():
+        record = read_process(shared_pid_file(name))
+        state = f"running (pid {record['pid']})" if record else "stopped"
+        log(f"{name:20} {state:24} ports {', '.join(map(str, mock_ports))}  log {shared_log_file(name)} (shared)")
 
 
 def command_logs(args):
     checkout = Checkout.current()
     for service in args.services:
-        if service not in SERVICES:
+        if service not in SERVICES and service not in SHARED_MOCK_PORTS:
             raise StackError(f"unknown service: {service}")
     services = args.services or [service for service in SERVICES if checkout.log_file(service).exists()]
-    paths = [str(checkout.log_file(service)) for service in services if checkout.log_file(service).exists()]
+    logs = [shared_log_file(service) if service in SHARED_MOCK_PORTS else checkout.log_file(service)
+            for service in services]
+    paths = [str(path) for path in logs if path.exists()]
     if not paths:
         raise StackError("no logs for this checkout")
     command = ["tail", "-n", str(args.lines)]
@@ -1451,10 +1634,20 @@ def command_restart(args):
     if not services:
         raise StackError("no services are running; run dev stack up")
     for service in services:
-        if service not in SERVICES:
+        if service not in SERVICES and service not in SHARED_MOCK_PORTS:
             raise StackError(f"unknown service: {service}")
+    for name in SHARED_MOCK_PORTS:
+        if name in services:
+            stop_process(shared_pid_file(name))
+            ensure_shared_mock(name, checkout)
+    services = [service for service in services if service not in SHARED_MOCK_PORTS]
+    if not services:
+        return
+    for service in services:
         stop_process(checkout.pid_file(service))
     ensure_postgres()
+    if "patient-bff" in services:
+        ensure_mock_oidc(checkout)
     if "registries" in services:
         ensure_admin_mock()
     if "admin" in services:

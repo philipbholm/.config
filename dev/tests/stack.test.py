@@ -104,6 +104,70 @@ class StackTest(unittest.TestCase):
         spec = self.stack.service_spec(checkout, "codelist", 3)
         self.assertEqual(spec["env"], {"NODE_FOR": str(checkout.root / "services/codelist")})
 
+    def test_run_patient_bff_on_its_slot_with_the_e2e_helsenorge_signer(self):
+        checkout = self.worktree("patient")
+        (checkout.root / "docker-compose.yml").write_text(
+            "services:\n"
+            "  patient-bff:\n"
+            "    environment:\n"
+            "      - PORT=4000\n"
+            "      - PATIENT_BFF_LOCAL_URL=http://localhost:4010\n"
+            "      - HELSENORGE_OIDC_DISCOVERY_URL=https://nhn.example/.well-known/openid-configuration\n"
+            "      - HELSENORGE_TRAINING_OIDC_DISCOVERY_URL=https://nhn.example/.well-known/openid-configuration\n"
+            "      - USE_STUBBED_HELSENORGE_OIDC=false\n"
+            "      - RATE_LIMIT_UTHOPP_PER_MINUTE=10\n"
+        )
+        (checkout.root / "docker-compose.e2e-patient.yml").write_text(
+            "services:\n"
+            "  patient-bff:\n"
+            "    environment:\n"
+            "      - RATE_LIMIT_UTHOPP_PER_MINUTE=100\n"
+            "      - USE_STUBBED_HELSENORGE_OIDC=true\n"
+            "      - HELSENORGE_OIDC_DISCOVERY_URL=https://host.docker.internal:9443/.well-known/openid-configuration\n"
+            "      - HELSENORGE_TRAINING_OIDC_DISCOVERY_URL=https://host.docker.internal:9443/.well-known/openid-configuration\n"
+            "    env_file:\n"
+            "      - ./services/patient-bff/mock-idp/e2e-patient-bff.env\n"
+        )
+        mock_idp = checkout.root / "services/patient-bff/mock-idp"
+        mock_idp.mkdir(parents=True)
+        (mock_idp / "e2e-patient-bff.env").write_text('# test key\nHELSENORGE_OIDC_E2E_CLIENT_PRIVATE_JWK={"kty":"RSA"}\n')
+        env = self.stack.base_service_spec(checkout, "patient-bff", 7)["env"]
+        self.assertEqual({key: env.get(key) for key in (
+            "PORT", "REGISTRIES_GRPC_ADDRESS", "PATIENT_BFF_PUBLIC_URL", "PATIENT_BFF_LOCAL_URL", "PATIENT_FRONTEND_URL",
+            "ALLOWED_ORIGINS", "HELSENORGE_REDIRECT_URI", "HELSENORGE_OIDC_DISCOVERY_URL", "USE_STUBBED_HELSENORGE_OIDC",
+            "HELSENORGE_OIDC_E2E_CLIENT_PRIVATE_JWK", "RATE_LIMIT_UTHOPP_PER_MINUTE", "POSTGRES_DATABASE")}, {
+            "PORT": "4710",
+            "REGISTRIES_GRPC_ADDRESS": "localhost:50706",
+            "PATIENT_BFF_PUBLIC_URL": "http://localhost:4710",
+            "PATIENT_BFF_LOCAL_URL": None,
+            "PATIENT_FRONTEND_URL": "http://localhost:3715",
+            "ALLOWED_ORIGINS": "http://localhost:3715",
+            "HELSENORGE_REDIRECT_URI": "http://localhost:4710/uthopp/callback",
+            "HELSENORGE_OIDC_DISCOVERY_URL": "https://localhost:9443/.well-known/openid-configuration",
+            "USE_STUBBED_HELSENORGE_OIDC": "true",
+            "HELSENORGE_OIDC_E2E_CLIENT_PRIVATE_JWK": '{"kty":"RSA"}',
+            "RATE_LIMIT_UTHOPP_PER_MINUTE": "100",
+            "POSTGRES_DATABASE": "patient_bff_patient",
+        })
+
+    def test_registries_links_surveys_to_the_patient_bff_of_its_slot(self):
+        checkout = self.worktree("survey-links")
+        self.write_registries_scripts(checkout)
+        (checkout.root / "docker-compose.yml").write_text(
+            "services:\n  registries:\n    environment:\n      - PATIENT_BFF_PUBLIC_URL=http://localhost:4010\n")
+        env = self.stack.base_service_spec(checkout, "registries", 3)["env"]
+        self.assertEqual(env["PATIENT_BFF_PUBLIC_URL"], "http://localhost:4310")
+
+    def test_keep_only_a_download_whose_checksum_matches_the_pinned_one(self):
+        source = self.root / "s3mock.jar"
+        source.write_bytes(b"jar")
+        target = self.root / "cache" / "s3mock.jar"
+        with self.assertRaisesRegex(self.stack.StackError, "not the pinned"):
+            self.stack.download_verified(source.as_uri(), "0" * 64, target)
+        self.assertEqual(list((self.root / "cache").iterdir()), [])
+        self.stack.download_verified(source.as_uri(), self.stack.file_hash(source), target)
+        self.assertEqual(target.read_bytes(), b"jar")
+
     def test_database_names_stay_within_the_postgres_limit(self):
         self.assertEqual(self.stack.database_name("registries", "fix-login"), "registries_fix_login")
         long_name = self.stack.database_name("registries_test", "a" * 80)

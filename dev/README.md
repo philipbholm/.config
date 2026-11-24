@@ -92,9 +92,22 @@ dev test e2e -- --project=chromium
 ```
 
 Prepare frontend dependencies first (`apps/registries-frontend`, and `apps/shell`
-for shell tests). The command starts the backend services, supplies matching API
-URLs to the browser and fixture setup, and checks GraphQL before frontend startup.
-Preview ports must be free; `dev test --help` lists their allocation.
+for shell tests). The command starts registries, codelist, patient-bff and the
+S3 mock, supplies matching URLs to the browser and fixture setup, and checks
+GraphQL before frontend startup. Preview ports must be free; `dev test --help`
+lists their allocation.
+
+| Variable | Value for slot N |
+|----------|------------------|
+| `E2E_API_URL` | `http://localhost:4006+N00/graphql` |
+| `E2E_CODELIST_API_ADDRESS` | `localhost:50005+N00` |
+| `PATIENT_BFF_URL` | `http://localhost:4010+N00` |
+| `FRONTEND_BASE_URL` | `http://localhost:3004+N00`, or `3010+N00` with `--shell` |
+
+The survey specs open the code link that registries returns, and registries
+builds that link from its `PATIENT_BFF_PUBLIC_URL`. The stack sets it to the
+slot's patient-bff, so a registries process started before patient-bff joined
+the stack links to `localhost:4010` until it restarts.
 
 `dev stack` runs a checkout's services as processes on this Mac. No Docker is
 involved. `dev stack --help` lists the actions.
@@ -105,8 +118,11 @@ involved. `dev stack --help` lists the actions.
 |---------|-------|------------|
 | PostgreSQL 17 (Homebrew `postgresql@17`) | localhost:5432, data in `~/work/.dev-stacks/.shared/postgres` | the first `dev stack up` |
 | Admin mock (`dev/admin-mock`) | GraphQL :4054, gRPC :50004 | `dev stack up` of registries |
+| S3 mock (Adobe S3Mock 5.2.3) | HTTP :9090, HTTPS :9191, files in `~/work/.dev-stacks/.shared/s3mock/data` | `dev stack up s3mock` |
+| Mock Helsenorge OIDC IdP (`services/patient-bff/mock-idp`) | HTTPS :9443 | `dev stack up` of patient-bff |
 
-Both keep running until the machine restarts. The PostgreSQL cluster runs with
+They keep running until the machine restarts; `dev stack down` leaves them
+running. The PostgreSQL cluster runs with
 `fsync`, `synchronous_commit` and `full_page_writes` off: its data is
 disposable, and migrations and test resets run faster without them. Text
 sorts with the ICU locale `en-US-u-ka-shifted`, which ignores punctuation like
@@ -119,6 +135,7 @@ the glibc `en_US.utf8` that CI and the tests expect.
 | `registries` | GraphQL 4006, gRPC 50006 | the steps of `npm run dev` in `services/registries`, started directly |
 | `registries-frontend` | 3003 | `npm run generate`, then `vite dev --config vite.config.stack.ts` |
 | `codelist` | GraphQL 4005, gRPC 50005 | `npm run dev` in `services/codelist` |
+| `patient-bff` | 4010 | `npm run dev` in `services/patient-bff`; starts registries first |
 
 The stack changes how the two registries services run, without changing a
 tracked file:
@@ -145,7 +162,9 @@ the slot live in `~/work/.dev-stacks/<checkout-id>/`.
 ### Databases and test data
 
 Each checkout owns `registries_<id>`, `registries_test_<id>` and, when codelist
-runs, `codelist_<id>`, where `<id>` is the checkout ID with `-` replaced by `_`.
+or patient-bff runs, `codelist_<id>` or `patient_bff_<id>`, where `<id>` is the
+checkout ID with `-` replaced by `_`. patient-bff migrates its database itself
+when it starts.
 
 A new checkout's database is copied from a template. The template's name holds
 a hash of `services/registries/prisma/migrations`:
@@ -197,12 +216,39 @@ minutes and logs to `~/work/.dev-stacks/.shared/reap.log`. It:
 
 `dev stack reap --dry-run` prints what it would do.
 
+### S3 mock
+
+Registries stores uploaded files, exports and imports in S3, and the browser
+uploads to presigned URLs on `localhost:9090`. Neither `dev stack up` nor
+registries starts the S3 mock; start it with `dev stack up s3mock` before a
+file upload, export or import journey. `dev test e2e` starts it.
+
+The mock runs the S3Mock jar from Maven Central on a Temurin 25 Java runtime
+from Adoptium. The first start downloads both into
+`~/work/.dev-stacks/.shared/s3mock` and refuses a file whose SHA-256 differs
+from the sum pinned in `lib/stack.py`. It creates the buckets listed in the
+`s3mock` service of the checkout's `docker-compose.yml`, keeps its files
+across restarts, and logs to `~/work/.dev-stacks/.shared/s3mock.log`.
+
 ### Patient services
 
-`patient-bff` and `patient-frontend` do not run natively yet, so
-`dev stack up --include-patient` fails. The Docker setup for them, including
-the Helsenorge test notes, is in the history of `dev/stack.sh` and this README
-before the native stack.
+`patient-bff` runs per checkout on port 4010 plus the slot offset, against the
+slot's registries gRPC port and its own `patient_bff_<id>` database. Its
+environment is the `patient-bff` service of `docker-compose.yml`, overlaid with
+`docker-compose.e2e-patient.yml` and `mock-idp/e2e-patient-bff.env`: the local
+Helsenorge client-assertion signer replaces AWS KMS, so no AWS login is needed.
+
+patient-bff reads the Helsenorge OIDC discovery document when it boots, so the
+stack first starts the mock IdP from `services/patient-bff/mock-idp` of the
+starting checkout on `https://localhost:9443`. One mock serves every slot, and
+it logs to `~/work/.dev-stacks/.shared/mock-helsenorge-oidc.log`. The mock only
+accepts the callback `http://localhost:4010/uthopp/callback`, so a Helsenorge
+login (`/uthopp`) completes only on slot 0. Survey code links (`/code/start`)
+work on every slot.
+
+`patient-frontend` does not run natively yet, so `dev stack up --include-patient`
+fails. patient-bff sends patients to `http://localhost:3015` plus the slot
+offset and allows that origin.
 
 ## Installation and compatibility
 

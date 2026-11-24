@@ -49,7 +49,8 @@ sys.exit(int(os.environ.get("TEST_PREFLIGHT_FAIL", "0")))
 from pathlib import Path
 Path(os.environ["TEST_NPM_CALL"]).write_text(json.dumps({
     "args": sys.argv[1:], "cwd": os.getcwd(), "path": os.environ["PATH"],
-    "urls": {name: os.environ[name] for name in ["E2E_API_URL", "VITE_REGISTRIES_API_URL", "FRONTEND_BASE_URL", "REGISTRIES_BASE_URL"]}
+    "urls": {name: os.environ[name] for name in ["E2E_API_URL", "VITE_REGISTRIES_API_URL", "FRONTEND_BASE_URL",
+                                                 "REGISTRIES_BASE_URL", "E2E_CODELIST_API_ADDRESS", "PATIENT_BFF_URL"]}
 }))
 sys.exit(int(os.environ.get("TEST_NPM_EXIT", "0")))
 ''')
@@ -60,7 +61,9 @@ sys.exit(int(os.environ.get("TEST_NPM_EXIT", "0")))
                     "TEST_STACK_CALL": str(self.root / "stack-call"),
                     "TEST_NPM_CALL": str(self.root / "npm-call"),
                     "E2E_API_URL": "http://localhost:4006/graphql",
-                    "VITE_REGISTRIES_API_URL": "http://localhost:4006"}
+                    "VITE_REGISTRIES_API_URL": "http://localhost:4006",
+                    "E2E_CODELIST_API_ADDRESS": "localhost:50005",
+                    "PATIENT_BFF_URL": "http://localhost:4010"}
 
     def run_e2e(self, *args, cwd=None):
         return subprocess.run(["bash", str(self.dev / "dev.sh"), "test", "e2e", *args],
@@ -81,10 +84,12 @@ sys.exit(int(os.environ.get("TEST_NPM_EXIT", "0")))
             "VITE_REGISTRIES_API_URL": "http://localhost:4606",
             "FRONTEND_BASE_URL": "http://localhost:3610",
             "REGISTRIES_BASE_URL": "http://localhost:3604",
+            "E2E_CODELIST_API_ADDRESS": "localhost:50605",
+            "PATIENT_BFF_URL": "http://localhost:4610",
         })
         self.assertEqual(recorded["args"], ["run", "test:e2e:shell", "--", "dashboard/my test.spec.tsx", "--workers=1"])
         self.assertEqual(Path(recorded["cwd"]).resolve(), (worktree / "apps/registries-frontend").resolve())
-        self.assertEqual((self.root / "stack-call").read_text().strip(), "up registries codelist -d")
+        self.assertEqual((self.root / "stack-call").read_text().strip(), "up registries codelist patient-bff s3mock -d")
 
     def test_use_main_ports_and_propagate_the_test_exit_code(self):
         self.env["TEST_NPM_EXIT"] = "7"
