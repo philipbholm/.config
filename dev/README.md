@@ -82,6 +82,20 @@ Playwright on Node 24. `lib/node_version.py` chooses the version, and
 Each workspace logs one line, for example
 `apps/registries-frontend: Node v24.22.1 for ~24.22.1 (package.json engines)`.
 
+## `dev legacy` — Legacy CORE app without AWS
+
+`dev legacy up`, run inside a Ledidi checkout, starts the legacy CORE app
+offline: the checkout's Python services, import worker, frontend and codelist
+service, with moto for S3, SQS and SSM. The Java project and user services,
+Cognito and LaunchDarkly are fakes in `dev/legacy/`. `dev legacy --help` lists
+the actions, and the `legacy-stack` skill covers testing with it.
+
+The ports are fixed (frontend 3000, fake Java 5601, moto 5600, CDE 6969, stats
+6970, `async_import` 6971), so one legacy stack runs at a time. Each checkout
+has its own database, `legacy_core_<checkout name>`, and its state in
+`~/work/.dev-stacks/<checkout name>/legacy`. The Python environment is shared
+in `~/work/.dev-stacks/.legacy-venv`.
+
 ## `dev stack` — Unified Dev Stack Manager
 
 Run registries Playwright tests through `dev test e2e`:

@@ -1,0 +1,30 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Offline shell</title>
+<style>html,body{margin:0;height:100%}iframe{border:0;width:100%;height:100%}</style></head>
+<body>
+<iframe id="app"></iframe>
+<script>
+(async () => {
+	const params = new URLSearchParams(location.search);
+	const username = params.get('user') || 'offline-user';
+	const path = params.get('path') || '/';
+	const { token } = await (await fetch('http://localhost:5601/token?username=' + encodeURIComponent(username))).json();
+	const prefix = 'CognitoIdentityServiceProvider.offlineclient.';
+	const set = (key, value) => { document.cookie = prefix + key + '=' + encodeURIComponent(value) + '; path=/; domain=localhost; max-age=43200'; };
+	set('LastAuthUser', username);
+	set(username + '.idToken', token);
+	set(username + '.accessToken', token);
+	set(username + '.refreshToken', 'offline');
+	set(username + '.clockDrift', '0');
+	window.offlineToken = token;
+	const frame = document.getElementById('app');
+	frame.src = 'http://localhost:3000' + path;
+	const send = () => frame.contentWindow.postMessage({ type: 'setAccessToken', accessToken: token }, 'http://localhost:3000');
+	window.addEventListener('message', send);
+	frame.addEventListener('load', () => { send(); setTimeout(send, 500); setTimeout(send, 2000); });
+	setInterval(send, 5000);
+})();
+</script>
+</body>
+</html>
