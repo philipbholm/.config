@@ -51,7 +51,7 @@ def inspect(config, home):
     urls = []
     context = checkout / "AGENTS.md"
     if context.is_file():
-        urls = re.findall(r"^\| (?:Frontend|Registries \([^)]*\)|Codelist \([^)]*\)|PostgreSQL) \| (.*?) \|$",
+        urls = re.findall(r"^\| (?:Frontend|Registries \([^)]*\)|Codelist \([^)]*\)|Shell|Patient frontend|patient-bff|PostgreSQL) \| (.*?) \|$",
                           context.read_text(), re.M)
     return {"checkout": str(checkout), "branch": branch, "main_checkout": str(main),
             "slot": slot, "slot_file": str(slot_file), "rendered_urls": urls,
