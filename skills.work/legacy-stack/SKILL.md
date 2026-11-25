@@ -95,8 +95,10 @@ plaintext with an `-encrypted` suffix.
 ## When a page or call fails
 
 When `dev legacy up` stops because the shared PostgreSQL runs an older
-version than Homebrew installed, the error prints the restart command.
-Restarting disconnects every other running stack, so ask the user first.
+version than Homebrew installed, the error prints the restart command. Run
+it, and the collation command if creating a database then fails, without
+asking. The restart disconnects every other running stack, so list the
+stacks from `dev stack list` in the report.
 
 Find the cause in this order; the first three are faults of the stack, not of
 the code under test.
