@@ -35,6 +35,9 @@ this Mac with its own ports and its own databases in the shared PostgreSQL.
 | Registries (GraphQL) | http://localhost:{{REGISTRIES_PORT}}/graphql |
 | Registries (gRPC) | localhost:{{REGISTRIES_GRPC_PORT}} |
 | Codelist (gRPC) | localhost:{{CODELIST_GRPC_PORT}} |
+| Shell | http://localhost:{{SHELL_PORT}}/en |
+| Patient frontend | http://localhost:{{PATIENT_FRONTEND_PORT}} |
+| patient-bff | http://localhost:{{PATIENT_BFF_PORT}} |
 | PostgreSQL (shared) | localhost:{{POSTGRES_PORT}}; `dev stack psql` opens this checkout's database |
 
 These ports belong to this worktree alone, and they are correct as listed. When

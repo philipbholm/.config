@@ -78,7 +78,7 @@ PATIENT_BFF_BASE_PORT = 4010
 PATIENT_FRONTEND_BASE_PORT = 3015
 
 SERVICES = ("registries", "registries-frontend", "codelist", "spicedb", "auth", "admin",
-            "local-file-server", "studies", "shell", "patient-bff")
+            "local-file-server", "studies", "shell", "patient-bff", "patient-frontend")
 SHARED_SERVICES = ("postgres", "s3mock", "mock-helsenorge-oidc")
 SHARED_MOCK_PORTS = {
     "s3mock": (S3MOCK_HTTP_PORT, S3MOCK_HTTPS_PORT),
@@ -91,12 +91,13 @@ REQUIRED_SERVICES = {
     "studies": ("admin", "auth", "codelist", "local-file-server"),
     "shell": ("studies", "admin", "registries", "registries-frontend"),
     "patient-bff": ("registries",),
+    "patient-frontend": ("patient-bff",),
 }
 STARTUP_STAGES = (
     ("spicedb", "codelist", "local-file-server", "registries"),
     ("auth",),
     ("admin",),
-    ("studies", "registries-frontend", "shell", "patient-bff"),
+    ("studies", "registries-frontend", "shell", "patient-bff", "patient-frontend"),
 )
 WORKSPACES = {
     "registries": "services/registries",
@@ -107,7 +108,9 @@ WORKSPACES = {
     "studies": "services/studies",
     "shell": "apps/shell",
     "patient-bff": "services/patient-bff",
+    "patient-frontend": "apps/patient-frontend",
 }
+VITE_FRONTENDS = ("registries-frontend", "patient-frontend")
 
 
 class StackError(Exception):
@@ -247,6 +250,7 @@ def service_ports(service, slot):
         "studies": [ports["studies"], ports["studies_grpc"]],
         "shell": [ports["shell_dev"]],
         "patient-bff": [ports["patient_bff"]],
+        "patient-frontend": [ports["patient_frontend"]],
     }[service]
 
 
@@ -749,15 +753,29 @@ def compose_environment(compose_file, service):
 
 
 VITE_STACK_CONFIG = "vite.config.stack.ts"
-VITE_STACK_CONFIG_SOURCE = """import type { ConfigEnv, Plugin, PluginOption, UserConfig } from "vite";
-import baseConfig from "./vite.config";
+VITE_STACK_CONFIG_SOURCE = """import type {
+  ConfigEnv,
+  Plugin,
+  PluginOption,
+  UserConfig,
+  UserConfigExport,
+} from "vite";
+import repositoryConfig from "./vite.config";
 
-const withoutTypeChecker = async (plugins: PluginOption[] | undefined): Promise<Plugin[]> =>
+const baseConfig = repositoryConfig as UserConfigExport;
+
+const withoutTypeChecker = async (
+  plugins: PluginOption[] | undefined,
+): Promise<Plugin[]> =>
   (
     await Promise.all(
       (plugins ?? []).map(async (plugin) => {
         const resolved = await plugin;
-        return Array.isArray(resolved) ? withoutTypeChecker(resolved) : resolved ? [resolved] : [];
+        return Array.isArray(resolved)
+          ? withoutTypeChecker(resolved)
+          : resolved
+            ? [resolved]
+            : [];
       }),
     )
   )
@@ -765,7 +783,8 @@ const withoutTypeChecker = async (plugins: PluginOption[] | undefined): Promise<
     .filter((plugin) => plugin.name !== "vite-plugin-checker");
 
 export default async (env: ConfigEnv): Promise<UserConfig> => {
-  const config = typeof baseConfig === "function" ? await baseConfig(env) : await baseConfig;
+  const config =
+    typeof baseConfig === "function" ? await baseConfig(env) : await baseConfig;
   return { ...config, plugins: await withoutTypeChecker(config.plugins) };
 };
 """
@@ -785,9 +804,9 @@ def exclude_from_git(root, pattern):
             handle.write(f"{pattern}\n")
 
 
-def write_vite_stack_config(checkout):
-    path = checkout.root / WORKSPACES["registries-frontend"] / VITE_STACK_CONFIG
-    exclude_from_git(checkout.root, f"/{WORKSPACES['registries-frontend']}/{VITE_STACK_CONFIG}")
+def write_vite_stack_config(checkout, service):
+    path = checkout.root / WORKSPACES[service] / VITE_STACK_CONFIG
+    exclude_from_git(checkout.root, f"/{WORKSPACES[service]}/{VITE_STACK_CONFIG}")
     if not path.exists() or path.read_text() != VITE_STACK_CONFIG_SOURCE:
         path.write_text(VITE_STACK_CONFIG_SOURCE)
 
@@ -829,7 +848,7 @@ def service_spec(checkout, service, slot):
     except FileNotFoundError:
         overrides = {}
     spec["env"].update(overrides.get("env", {}))
-    if service == "registries-frontend":
+    if service in VITE_FRONTENDS:
         spec["command"] += f" --config {shlex.quote(overrides.get('vite_config', VITE_STACK_CONFIG))}"
     return spec
 
@@ -946,6 +965,21 @@ def base_service_spec(checkout, service, slot):
             "command": "exec npm run dev",
             "env": {**base_env, **env},
             "ready": lambda: http_ok(f"{patient_bff_url}/health"),
+            "timeout": 600,
+        }
+    if service == "patient-frontend":
+        patient_frontend_url = f"http://localhost:{ports['patient_frontend']}"
+        env = compose_environment(compose, "patient-frontend")
+        env.update({
+            "PORT": str(ports["patient_frontend"]),
+            "VITE_API_BASE_URL": patient_bff_url,
+            "VITE_GRAPHQL_URI": f"{patient_bff_url}/graphql",
+        })
+        return {
+            "cwd": checkout.root / WORKSPACES[service],
+            "command": f"npm run generate && exec node_modules/.bin/vite dev --port {ports['patient_frontend']} --strictPort",
+            "env": {**base_env, **env},
+            "ready": lambda: http_ok(patient_frontend_url),
             "timeout": 600,
         }
     if service == "spicedb":
@@ -1342,8 +1376,8 @@ def spawn_services(checkout, slot, services):
         for port in service_ports(service, slot):
             if port_in_use(port):
                 raise StackError(f"{service} port {port} is taken by {port_owner(port)}")
-        if service == "registries-frontend":
-            write_vite_stack_config(checkout)
+        if service in VITE_FRONTENDS:
+            write_vite_stack_config(checkout, service)
         if service == "registries":
             checkout.stack_dir.mkdir(parents=True, exist_ok=True)
             checkout.generated_stamp.touch()
@@ -1430,14 +1464,17 @@ def command_up(args):
     for name in args.services:
         if name in ("-d", "--detach", "--wait"):
             continue
+        if name == "--all":
+            args.all = True
+            continue
         if name.startswith("-"):
             raise StackError(f"unknown option for dev stack up: {name}")
         if name not in SHARED_SERVICES and name not in SERVICES:
             raise StackError(f"unknown service: {name} (choose from {', '.join(SHARED_SERVICES + SERVICES)})")
         if name not in services:
             services.append(name)
-    if args.include_patient:
-        raise StackError("patient-frontend does not run natively yet; start patient-bff with dev stack up patient-bff")
+    if args.all:
+        services = [*SERVICES, "s3mock"]
     if not services:
         services = list(DEFAULT_SERVICES)
     checkout = Checkout.current()
@@ -1494,11 +1531,13 @@ def command_up(args):
         log(f"Shell is running at http://localhost:{ports['shell_dev']}/en")
     if "registries-frontend" in app_services:
         log(f"Registries is running at http://localhost:{ports['frontend']}/en/registries")
+    if "patient-frontend" in app_services:
+        log(f"The patient frontend is running at http://localhost:{ports['patient_frontend']}")
     if "patient-bff" in app_services:
         log(f"patient-bff is running at http://localhost:{ports['patient_bff']}")
     if "s3mock" in shared_mocks:
         log(f"The S3 mock is running at {S3_ENDPOINT}.")
-    if "shell" not in app_services and "registries-frontend" not in app_services:
+    if not {"shell", "registries-frontend", "patient-frontend"} & set(app_services):
         log("Stack is running.")
 
 
@@ -1588,8 +1627,10 @@ def command_list(args):
             log(f"    Frontend: http://localhost:{ports['frontend']}/en/registries")
         if "registries" in running:
             log(f"    GraphQL:  http://localhost:{ports['registries']}/graphql")
+        if "patient-frontend" in running:
+            log(f"    Patient:  http://localhost:{ports['patient_frontend']}")
         if "patient-bff" in running:
-            log(f"    Patient:  http://localhost:{ports['patient_bff']}")
+            log(f"    BFF:      http://localhost:{ports['patient_bff']}")
     if not found:
         log("  No dev stacks running.")
 
@@ -1747,7 +1788,7 @@ def parse(argv):
     commands = parser.add_subparsers(dest="command", required=True)
     up = commands.add_parser("up", add_help=False)
     up.add_argument("--slot", type=int, choices=range(1, 10))
-    up.add_argument("--include-patient", action="store_true")
+    up.add_argument("--all", action="store_true")
     up.add_argument("services", nargs=argparse.REMAINDER)
     commands.add_parser("prepare", add_help=False)
     for name in ("down", "stop"):

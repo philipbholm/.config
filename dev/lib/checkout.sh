@@ -165,6 +165,8 @@ DEV_REGISTRIES_BASE_PORT=4006
 DEV_REGISTRIES_GRPC_BASE_PORT=50006
 DEV_AGENT_BASE_PORT=4007
 DEV_PATIENT_BFF_BASE_PORT=4010
+DEV_PATIENT_FRONTEND_BASE_PORT=3015
+DEV_SHELL_BASE_PORT=3012
 DEV_POSTGRES_BASE_PORT=5432
 
 # Fill the {{...PORT}} placeholders in a copied context file with the ports a
@@ -199,6 +201,9 @@ dev_apply_context_ports() {
         -e "s|{{REGISTRIES_PORT}}|$(( DEV_REGISTRIES_BASE_PORT + offset ))|g"
         -e "s|{{REGISTRIES_GRPC_PORT}}|$(( DEV_REGISTRIES_GRPC_BASE_PORT + offset ))|g"
         -e "s|{{AGENT_PORT}}|$(( DEV_AGENT_BASE_PORT + offset ))|g"
+        -e "s|{{SHELL_PORT}}|$(( DEV_SHELL_BASE_PORT + offset ))|g"
+        -e "s|{{PATIENT_FRONTEND_PORT}}|$(( DEV_PATIENT_FRONTEND_BASE_PORT + offset ))|g"
+        -e "s|{{PATIENT_BFF_PORT}}|$(( DEV_PATIENT_BFF_BASE_PORT + offset ))|g"
     )
 
     if [[ "$OSTYPE" == darwin* ]]; then

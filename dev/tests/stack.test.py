@@ -87,13 +87,13 @@ class StackTest(unittest.TestCase):
     def test_start_vite_with_the_config_that_drops_the_type_checker(self):
         checkout = self.worktree("vite-config")
         (checkout.root / "apps/registries-frontend").mkdir(parents=True)
-        self.stack.write_vite_stack_config(checkout)
+        self.stack.write_vite_stack_config(checkout, "registries-frontend")
         config = checkout.root / "apps/registries-frontend" / self.stack.VITE_STACK_CONFIG
         self.assertIn('plugin.name !== "vite-plugin-checker"', config.read_text())
         status = subprocess.run(["git", "-C", str(checkout.root), "status", "--porcelain"],
                                 capture_output=True, text=True, check=True).stdout
         self.assertEqual(status, "")
-        self.stack.write_vite_stack_config(checkout)
+        self.stack.write_vite_stack_config(checkout, "registries-frontend")
         exclude = (self.repo / ".git/info/exclude").read_text().splitlines()
         self.assertEqual(exclude.count("/apps/registries-frontend/vite.config.stack.ts"), 1)
 
@@ -149,6 +149,50 @@ class StackTest(unittest.TestCase):
             "RATE_LIMIT_UTHOPP_PER_MINUTE": "100",
             "POSTGRES_DATABASE": "patient_bff_patient",
         })
+
+    def test_run_the_patient_frontend_on_its_slot_against_the_patient_bff_of_that_slot(self):
+        checkout = self.worktree("patient-frontend")
+        (checkout.root / "docker-compose.yml").write_text(
+            "services:\n"
+            "  patient-frontend:\n"
+            "    environment:\n"
+            "      - VITE_API_BASE_URL=http://localhost:4010\n"
+            "      - VITE_GRAPHQL_URI=http://localhost:4010/graphql\n"
+        )
+        (checkout.root / "apps/patient-frontend").mkdir(parents=True)
+        spec = self.stack.service_spec(checkout, "patient-frontend", 7)
+        self.assertEqual(spec["cwd"], checkout.root / "apps/patient-frontend")
+        self.assertEqual(spec["command"], "npm run generate && exec node_modules/.bin/vite dev --port 3715 --strictPort"
+                                          " --config vite.config.stack.ts")
+        env = self.stack.base_service_spec(checkout, "patient-frontend", 7)["env"]
+        self.assertEqual({key: env.get(key) for key in ("PORT", "VITE_API_BASE_URL", "VITE_GRAPHQL_URI")}, {
+            "PORT": "3715",
+            "VITE_API_BASE_URL": "http://localhost:4710",
+            "VITE_GRAPHQL_URI": "http://localhost:4710/graphql",
+        })
+        self.assertEqual(self.stack.service_ports("patient-frontend", 7), [3715])
+
+    def test_start_the_patient_frontend_after_the_patient_bff_and_registries_it_needs(self):
+        self.assertEqual(self.stack.with_required_services(["patient-frontend"]),
+                         ["registries", "patient-bff", "patient-frontend"])
+
+    def test_start_every_service_with_all_wherever_it_stands_among_the_services(self):
+        with mock.patch.object(self.stack.Checkout, "current", side_effect=self.stack.StackError("stop")):
+            for argv in (["up", "--all"], ["up", "patient-frontend", "--all"]):
+                args = self.stack.parse(argv)
+                with self.assertRaisesRegex(self.stack.StackError, "stop"):
+                    self.stack.command_up(args)
+                self.assertTrue(args.all)
+
+    def test_write_the_vite_stack_config_for_the_patient_frontend_outside_git(self):
+        checkout = self.worktree("patient-vite-config")
+        (checkout.root / "apps/patient-frontend").mkdir(parents=True)
+        self.stack.write_vite_stack_config(checkout, "patient-frontend")
+        config = checkout.root / "apps/patient-frontend" / self.stack.VITE_STACK_CONFIG
+        self.assertIn('plugin.name !== "vite-plugin-checker"', config.read_text())
+        status = subprocess.run(["git", "-C", str(checkout.root), "status", "--porcelain"],
+                                capture_output=True, text=True, check=True).stdout
+        self.assertEqual(status, "")
 
     def test_registries_links_surveys_to_the_patient_bff_of_its_slot(self):
         checkout = self.worktree("survey-links")

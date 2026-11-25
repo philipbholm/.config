@@ -48,6 +48,7 @@ under `verify-change`.
 | Registries backend suite | No services; `dev stack prepare` when the checkout is not prepared |
 | Registries Playwright E2E | `dev test e2e -- [Playwright arguments]`; add `--shell` before `--` for shell coverage |
 | Direct browser verification | `dev stack up` |
+| QA across the whole app, or a journey through the shell or the patient frontend | `dev stack up --all` |
 
 Worktree stacks take slots 1-9. When every slot holds a running stack,
 `dev stack up` fails. Then stop the other stack most likely to be unused,
@@ -60,7 +61,10 @@ for two hours.
 For registries browser verification, `dev stack up` starts registries and
 its frontend and waits for readiness. A new checkout gets a database copied
 from a seeded template, so the Analysis test registry is already there. Name
-`codelist` as well when the journey needs patient identity data.
+`codelist` as well when the journey needs patient identity data, and
+`patient-frontend` when a patient answers a survey in the browser; it starts
+patient-bff too. `dev stack up --all` starts every service and the S3 mock,
+and prints the shell, registries and patient frontend URLs.
 
 For Playwright, ensure the frontend workspace dependencies are available,
 including `apps/shell` when using `--shell`; prepare only missing or stale

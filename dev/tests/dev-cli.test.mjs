@@ -331,16 +331,6 @@ function ledidiCheckout(f, cwd = f.repo) {
   mkdirSync(join(cwd, "services/registries"), { recursive: true });
 }
 
-test("Reject the patient frontend before starting anything", (t) => {
-  const f = fixture(t);
-  ledidiCheckout(f);
-  const result = f.run(["stack", "up", "--include-patient"], f.repo);
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /patient-frontend does not run natively yet/);
-  assert.deepEqual(f.calls(), []);
-  assert.equal(existsSync(f.env.DEV_STACKS_DIR), false);
-});
-
 test("Reject an unknown stack service before starting anything", (t) => {
   const f = fixture(t);
   ledidiCheckout(f);

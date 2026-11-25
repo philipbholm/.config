@@ -142,13 +142,15 @@ localhost:5432, one MySQL on localhost:3336 (for admin), one admin mock on
 ports 4054 and 50004 (for registries), one S3 mock on ports 9090 and 9191, and
 one mock Helsenorge OIDC IdP on port 9443 (for patient-bff).
 
-  up [--slot N] [services...]
+  up [--slot N] [--all] [services...]
       Start services and wait until they are ready. Services: registries,
       registries-frontend, codelist, spicedb, auth, admin, local-file-server,
-      studies, shell, patient-bff, s3mock for the shared S3 mock, and postgres
-      for the database alone. A service starts the services it needs: shell
-      starts the whole Trials, settings and internal-admin stack, and
-      patient-bff starts registries and mock-helsenorge-oidc. No services means registries and
+      studies, shell, patient-bff, patient-frontend, s3mock for the shared S3
+      mock, and postgres for the database alone. A service starts the services
+      it needs: shell starts the whole Trials, settings and internal-admin
+      stack, patient-bff starts registries and mock-helsenorge-oidc, and
+      patient-frontend starts patient-bff. --all starts every service and
+      s3mock. No services means registries and
       registries-frontend; file uploads and exports also need s3mock. The
       first start for a set of migrations builds a template database; later
       checkouts copy it with the Analysis test registry already seeded. The

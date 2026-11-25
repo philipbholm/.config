@@ -150,9 +150,10 @@ the glibc `en_US.utf8` that CI and the tests expect.
 | `registries-frontend` | 3003 | `npm run generate`, then `vite dev --config vite.config.stack.ts` |
 | `codelist` | GraphQL 4005, gRPC 50005 | `npm run dev` in `services/codelist` |
 | `patient-bff` | 4010 | `npm run dev` in `services/patient-bff`; starts registries first |
+| `patient-frontend` | 3015 | `npm run generate`, then `vite dev --config vite.config.stack.ts`; starts patient-bff first |
 
-The stack changes how the two registries services run, without changing a
-tracked file:
+The stack changes how the registries services and the two Vite frontends
+run, without changing a tracked file:
 
 - `registries` runs generate and migrate, then starts the `generate:watch` and
   `dev:watch` nodemon commands from `package.json` directly, with no `npm`
@@ -161,8 +162,9 @@ tracked file:
   run rewrites no longer restarts it. When the registries `dev`,
   `generate:watch` or `dev:watch` scripts change shape, the stack falls back
   to `npm run dev`.
-- `registries-frontend` loads `vite.config.stack.ts`, which the stack writes
-  next to `vite.config.ts` and lists in `.git/info/exclude`. It is the
+- `registries-frontend` and `patient-frontend` load `vite.config.stack.ts`,
+  which the stack writes next to each `vite.config.ts` and lists in
+  `.git/info/exclude`. It is the
   repository's config without `vite-plugin-checker`, whose `tsc --watch`
   used about 1.2 GB per stack. Type errors no longer appear in the browser
   overlay; `npx tsc --noEmit` and the pre-push hook report them.
@@ -260,9 +262,15 @@ accepts the callback `http://localhost:4010/uthopp/callback`, so a Helsenorge
 login (`/uthopp`) completes only on slot 0. Survey code links (`/code/start`)
 work on every slot.
 
-`patient-frontend` does not run natively yet, so `dev stack up --include-patient`
-fails. patient-bff sends patients to `http://localhost:3015` plus the slot
-offset and allows that origin.
+`patient-frontend` runs per checkout on port 3015 plus the slot offset. Its
+environment is the `patient-frontend` service of `docker-compose.yml`, with
+`VITE_API_BASE_URL` and `VITE_GRAPHQL_URI` pointed at the slot's patient-bff.
+The browser calls patient-bff directly, and patient-bff allows the patient
+frontend's origin and sends patients back to it.
+
+`dev stack up --all` starts every per-checkout service and the S3 mock: the
+Trials stack behind the shell, registries and its frontend, codelist, and both
+patient services.
 
 ## Installation and compatibility
 
