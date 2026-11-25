@@ -32,8 +32,9 @@ Open `http://localhost:3000/offline-shell?path=/projects`. The page signs in
 as `offline-user` and holds the app in an iframe with id `app`. Add
 `&user=<name>` for another user.
 
-In a browser tool, evaluate `~/.config/dev/legacy/frontend/browser-helper.js`
-once per page load. It defines `T`: `T.open(path)`, `T.text()`,
+In a browser tool, evaluate the contents of
+`~/.config/dev/legacy/frontend/browser-helper.js` once per page load; read the
+file and pass its text, because the tool cannot load a path. It defines `T`: `T.open(path)`, `T.text()`,
 `T.click(text)`, `T.upload(name, content)`, `T.pick(index, option)` for the
 react-select dropdowns, and `T.net()`, which lists the requests the app sent
 with their bodies and responses. Read `T.net()` after doing an action once in
@@ -58,7 +59,9 @@ A "replace all" import in the browser is the fastest way to get variables and
 entries into an empty project.
 
 Give an entry a codelist record through CDE. The entry id is the `entry_id`
-column of the main entry table:
+column of the main entry table. An upsert that changes an entry gives it a new
+`entry_id` and keeps the old one in `original_id`, so look the id up again
+after an upsert:
 
 ```bash
 dev legacy python -m legacy_api cde \
@@ -86,9 +89,11 @@ run_import("upsert", "patient_code,age\nP002,41\n", elements,
 
 `dev legacy psql` opens the legacy database. Entries live in one table per
 dataset, `datasettypedynamic_active_<id>`, with a `datasettypedynamic_history_<id>`
-sibling; `legacy_api.main_entry_table(project_id)` returns the main one. The
-audit log is one table per project, `datasettypedynamic_audit_<project id>`,
-and appears when the first entry change is logged. A
+sibling; `legacy_api.main_entry_table(project_id)` returns the main one.
+Variable values are not columns; read them from `entry_json`, for example
+`entry_json->>'patientcode'`, and `codelist_record_id` sits there too. The
+audit log is one table per project, `datasettypedynamic_audit_<project id>`;
+the first import into the project creates it with a row per inserted entry. A
 series has its own table, named by `dbTableName` in `datasettype.metadatajson`.
 Import results are in `async_transactions.response_json`. Codelist records are
 in the `codelists` table of the codelist service's database, stored as
