@@ -31,6 +31,7 @@ case "$1" in
     nuke) shift; exec bash "$SCRIPT_DIR/stack.sh" destroy "$@" ;;
     status) shift; exec bash "$SCRIPT_DIR/stack.sh" list "$@" ;;
     story) shift; exec bash "$SCRIPT_DIR/story.sh" "$@" ;;
+    legacy) shift; exec bash "$SCRIPT_DIR/legacy-stack.sh" "$@" ;;
 esac
 
 subject=$1

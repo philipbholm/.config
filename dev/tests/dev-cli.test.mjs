@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const source = fileURLToPath(new URL("..", import.meta.url));
 const scripts = ["dev", "stack", "worktree-create", "worktree-destroy", "workspace-prepare",
-  "stack-expose", "context-render", "context-inspect", "claude-context", "session-search", "agent-config-apply", "browser-launch-debug", "test-e2e", "story"];
+  "stack-expose", "context-render", "context-inspect", "claude-context", "session-search", "agent-config-apply", "browser-launch-debug", "test-e2e", "story", "legacy-stack"];
 
 function fixture(t) {
   const directory = realpathSync(mkdtempSync(join(tmpdir(), "dev-cli-test-")));

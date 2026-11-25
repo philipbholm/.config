@@ -34,6 +34,8 @@ Usage: dev <thing> <action> [arguments]
   stack destroy [--yes]                       Delete services, databases and slot
   stack list                                  List running stacks across checkouts
   stack expose                                Publish this stack through public tunnels
+  legacy up                                   Start the legacy CORE app offline for this checkout
+  legacy down                                 Stop the legacy services; keep the database
   context render [--all-worktrees]             Render this checkout's agent instructions
   context show                               Show checkout, ports and agent instruction paths
   context check                              Check rendered context and shared skill links
@@ -43,6 +45,36 @@ Usage: dev <thing> <action> [arguments]
 
 Use dev <thing> --help or dev <thing> <action> --help for details.
 Help never starts services, installs dependencies, or writes configuration.
+HELP
+            ;;
+        legacy)
+            cat <<'HELP'
+Usage: dev legacy <action> [arguments]
+
+Run the legacy CORE app from this checkout without AWS. The Python services,
+the frontend and the codelist service are the checkout's own code. S3, SQS and
+SSM are a local moto server. The Java project and user services, Cognito and
+LaunchDarkly are fakes in ~/.config/dev/legacy. One legacy stack runs at a
+time: the ports are fixed.
+
+  up        Install what is missing, start codelist through dev stack, then
+            moto, the fake Java server, CDE, stats, async_import, the import
+            worker and the frontend. Prints the URL to open.
+  down      Stop the legacy services. The database and the codelist service stay.
+  setup     Install Python and frontend dependencies and generate the codelist
+            gRPC client, without starting anything.
+  ps        Show which legacy services run.
+  logs <service>
+            Print the end of a log: moto, shim, cde, stats, async_import,
+            worker or frontend. shim-calls lists every fake Java call.
+  restart <service> ...
+            Restart the named services.
+  python [arguments]
+            Run the legacy Python environment, with the API harness in
+            ~/.config/dev/legacy/harness importable as legacy_api.
+  psql [arguments]
+            Open psql on this checkout's legacy database.
+  destroy   Stop the services, drop the legacy database and delete its state.
 HELP
             ;;
         story)

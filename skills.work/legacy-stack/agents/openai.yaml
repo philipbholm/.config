@@ -1,0 +1,5 @@
+# Codex UI metadata. Claude Code and Cursor use SKILL.md.
+interface:
+  display_name: "Legacy Stack"
+  short_description: "Run and test the legacy CORE app offline"
+  default_prompt: "Use $legacy-stack to start the legacy CORE app offline and test the change end to end."
