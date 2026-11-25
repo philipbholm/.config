@@ -57,6 +57,31 @@ dev legacy python -m legacy_api java \
 A "replace all" import in the browser is the fastest way to get variables and
 entries into an empty project.
 
+Give an entry a codelist record through CDE. The entry id is the `entry_id`
+column of the main entry table:
+
+```bash
+dev legacy python -m legacy_api cde \
+  '{"method":"createCodelistRecord","projectId":9001,"entryId":"<entry id>","record":{"customId":"SMOKE-1"}}'
+```
+
+An "Update or add entries" import (`run_import("upsert", ...)`) has two rules
+of the real import code that look like failures of the stack:
+
+- The match variable must be unique with uniqueness type Manual, or the
+  import fails with `notManualUnique`. A "replace all" import creates plain
+  text variables; change the variable to Unique, Manual in the app's variable
+  editor. Send the match column's element with type `userDefinedUnique`.
+- The import only fills empty fields. Changing a filled value needs
+  `overwriteConflicts=True`; the summary still lists that change under
+  `conflictItems`.
+
+```python
+elements = [element(0, "patient_code", "patientcode", "userDefinedUnique"), element(1, "age", "age", "integer")]
+run_import("upsert", "patient_code,age\nP002,41\n", elements,
+           matchingVariable={"variableName": "patientcode"}, matchingColumnIndex=0, overwriteConflicts=True)
+```
+
 ## Verify in the database
 
 `dev legacy psql` opens the legacy database. Entries live in one table per
@@ -68,6 +93,10 @@ in the `codelists` table of the codelist service's database, stored as
 plaintext with an `-encrypted` suffix.
 
 ## When a page or call fails
+
+When `dev legacy up` stops because the shared PostgreSQL runs an older
+version than Homebrew installed, the error prints the restart command.
+Restarting disconnects every other running stack, so ask the user first.
 
 Find the cause in this order; the first three are faults of the stack, not of
 the code under test.
