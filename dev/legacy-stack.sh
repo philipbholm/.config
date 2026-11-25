@@ -58,10 +58,15 @@ start_service() {
 }
 
 stop_service() {
-  local name=$1 port
+  local name=$1 port pid
   [[ -f "$PIDS/$name.pid" ]] || return 0
-  pkill -P "$(<"$PIDS/$name.pid")" 2>/dev/null || true
-  kill "$(<"$PIDS/$name.pid")" 2>/dev/null || true
+  pid=$(<"$PIDS/$name.pid")
+  pkill -P "$pid" 2>/dev/null || true
+  kill "$pid" 2>/dev/null || true
+  for _ in $(seq 1 20); do
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 0.5
+  done
   port=$(port_of "$name")
   if [[ -n "$port" ]]; then
     lsof -ti "tcp:$port" -sTCP:LISTEN 2>/dev/null | xargs kill 2>/dev/null || true
@@ -149,7 +154,10 @@ setup() {
 }
 
 start_infrastructure() {
-  (cd "$WORKTREE" && bash "$SCRIPT_DIR/dev.sh" stack up codelist)
+  (cd "$WORKTREE" && bash "$SCRIPT_DIR/dev.sh" stack up codelist) || {
+    echo "Error: dev stack up codelist failed, so no legacy service started. Its error is printed above the codelist log." >&2
+    exit 1
+  }
   start_service moto "$PY_ROOT" "$LEGACY_VENV/bin/moto_server" -p "$MOTO_PORT"
   wait_for_port moto
   "$PYTHON" "$LEGACY_TOOLS/seed_moto.py"
@@ -228,7 +236,7 @@ case "$action" in
   psql) exec psql -h localhost -U postgres -d "$LEGACY_DB" "$@" ;;
   destroy)
     for ((index = ${#SERVICES[@]} - 1; index >= 0; index--)); do stop_service "${SERVICES[index]}"; done
-    psql -h localhost -U postgres -qc "drop database if exists $LEGACY_DB"
+    psql -h localhost -U postgres -qc "drop database if exists $LEGACY_DB with (force)"
     rm -rf "$LEGACY_STATE"
     echo "Dropped $LEGACY_DB and removed $LEGACY_STATE"
     ;;

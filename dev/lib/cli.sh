@@ -36,6 +36,10 @@ Usage: dev <thing> <action> [arguments]
   stack expose                                Publish this stack through public tunnels
   legacy up                                   Start the legacy CORE app offline for this checkout
   legacy down                                 Stop the legacy services; keep the database
+  legacy ps | logs <service>                  Show legacy services or one service's log
+  legacy restart <service...>                 Restart legacy services
+  legacy python | psql                        Run the legacy Python harness or psql on its database
+  legacy destroy                              Stop the services and drop the legacy database
   context render [--all-worktrees]             Render this checkout's agent instructions
   context show                               Show checkout, ports and agent instruction paths
   context check                              Check rendered context and shared skill links

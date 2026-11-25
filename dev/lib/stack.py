@@ -381,6 +381,28 @@ def postgres_running():
     ).returncode == 0
 
 
+def postgres_version(text):
+    match = re.search(r"\d+\.\d+", text)
+    return match.group(0) if match else text.strip()
+
+
+def refuse_outdated_postgres_server():
+    installed = postgres_version(
+        subprocess.run([str(PG_BIN / "postgres"), "--version"], capture_output=True, text=True).stdout
+    )
+    running = postgres_version(psql("SHOW server_version"))
+    if running != installed:
+        raise StackError(
+            f"the shared PostgreSQL runs {running}, but Homebrew has installed {installed}, so new databases "
+            "cannot load PL/pgSQL. Restarting it disconnects every running stack. Restart it with:\n"
+            f"  {PG_BIN / 'pg_ctl'} -D {PG_DATA} -l {SHARED_DIR / 'postgres.log'} -w -m fast restart\n"
+            "If creating a database then fails with a collation version mismatch, run:\n"
+            f"  {PG_BIN / 'psql'} -h localhost -U {PG_SUPERUSER} -d postgres "
+            "-c 'ALTER DATABASE template1 REFRESH COLLATION VERSION' "
+            "-c 'ALTER DATABASE postgres REFRESH COLLATION VERSION'"
+        )
+
+
 def ensure_postgres():
     if not (PG_BIN / "postgres").exists():
         raise StackError(f"PostgreSQL 17 is not installed at {PG_BIN}. Run: brew install postgresql@17")
@@ -403,6 +425,8 @@ def ensure_postgres():
                 [str(PG_BIN / "pg_ctl"), "-D", str(PG_DATA), "-l", str(SHARED_DIR / "postgres.log"), "-w", "start"],
                 check=True, stdout=subprocess.DEVNULL, env={**os.environ, "LC_ALL": "en_US.UTF-8"},
             )
+        else:
+            refuse_outdated_postgres_server()
         psql(
             "DO $$ BEGIN "
             f"IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{APP_ROLE}') THEN "

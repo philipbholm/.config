@@ -174,6 +174,15 @@ class StackTest(unittest.TestCase):
         self.assertEqual(len(long_name), 63)
         self.assertNotEqual(long_name, self.stack.database_name("registries_test", "a" * 81))
 
+    def test_refuse_a_running_postgres_older_than_the_installed_binary(self):
+        installed = subprocess.CompletedProcess([], 0, stdout="postgres (PostgreSQL) 17.12\n")
+        with mock.patch.object(self.stack.subprocess, "run", lambda *args, **kwargs: installed):
+            with mock.patch.object(self.stack, "psql", lambda sql: "17.11 (Homebrew)"):
+                with self.assertRaisesRegex(self.stack.StackError, "runs 17.11, but Homebrew has installed 17.12"):
+                    self.stack.refuse_outdated_postgres_server()
+            with mock.patch.object(self.stack, "psql", lambda sql: "17.12 (Homebrew)"):
+                self.stack.refuse_outdated_postgres_server()
+
     def test_read_one_service_environment_from_the_compose_file(self):
         compose = self.root / "docker-compose.yml"
         compose.write_text(
