@@ -85,8 +85,10 @@ run_import("upsert", "patient_code,age\nP002,41\n", elements,
 ## Verify in the database
 
 `dev legacy psql` opens the legacy database. Entries live in one table per
-dataset, `datasettypedynamic_active_<id>`, with `_history_` and `_audit_`
-siblings; `legacy_api.main_entry_table(project_id)` returns the main one. A
+dataset, `datasettypedynamic_active_<id>`, with a `datasettypedynamic_history_<id>`
+sibling; `legacy_api.main_entry_table(project_id)` returns the main one. The
+audit log is one table per project, `datasettypedynamic_audit_<project id>`,
+and appears when the first entry change is logged. A
 series has its own table, named by `dbTableName` in `datasettype.metadatajson`.
 Import results are in `async_transactions.response_json`. Codelist records are
 in the `codelists` table of the codelist service's database, stored as
@@ -126,7 +128,9 @@ To test a missing OAuth scope, write a part of the scope name into
 `dev legacy up` writes three files into the checkout and lists them in
 `.git/info/exclude`: `apps/legacy-frontend/.envs/.env.offline` and the two
 generated `codelist_pb2*.py` files. Leave them; they never show in
-`git status`.
+`git status`. `apps/legacy-frontend/.env`, which holds only
+`REACT_APP_VERSION`, is written by the frontend's own `getCommitHash.js` and
+ignored by the repository.
 
 Report the running services and ports when the session ends with the stack up,
 or stop it with `dev legacy down`.

@@ -158,6 +158,7 @@ start_infrastructure() {
     echo "Error: dev stack up codelist failed, so no legacy service started. Its error is printed above the codelist log." >&2
     exit 1
   }
+  . "$SCRIPT_DIR/legacy/env.sh"
   start_service moto "$PY_ROOT" "$LEGACY_VENV/bin/moto_server" -p "$MOTO_PORT"
   wait_for_port moto
   "$PYTHON" "$LEGACY_TOOLS/seed_moto.py"
