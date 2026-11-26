@@ -226,7 +226,7 @@ The core [Brewfile](/Users/philip/.config/Brewfile) covers:
 - App casks like `alacritty` and `chai`
 - Cursor/VS Code extensions needed for the current repo mix
 
-[Brewfile.work](/Users/philip/.config/Brewfile.work) adds the Ledidi/dev tooling (`cloudflared`, `watchman`, `lefthook`, `opentofu`, `aws-vpn-client`, Chrome, `ngrok`, Slack) and the background apps the personal profile leaves out (Docker Desktop, `lazydocker`, AeroSpace, Raycast, JankyBorders, LinearMouse, Spotify); [Brewfile.personal](/Users/philip/.config/Brewfile.personal) adds Brave and Postgres 17.
+[Brewfile.work](/Users/philip/.config/Brewfile.work) adds the Ledidi/dev tooling (`cloudflared`, `watchman`, `lefthook`, `opentofu`, `aws-vpn-client`, Chrome, `ngrok`, Slack) and the background apps the personal profile leaves out (Docker Desktop, `lazydocker`, AeroSpace, Raycast, JankyBorders, Spotify); [Brewfile.personal](/Users/philip/.config/Brewfile.personal) adds Brave and Postgres 17.
 
 If a new machine is missing something that should always be present, add it to the appropriate Brewfile — core, work, or personal — rather than documenting it only here.
 
@@ -243,7 +243,6 @@ profile does not. The tmux AI watcher was deleted for both profiles.
 | `lazydocker` | TUI for Docker | `brew "lazydocker"` in `Brewfile.work` |
 | AeroSpace | Tiling window manager | `cask "nikitabobko/tap/aerospace"` in `Brewfile.work`; config in `aerospace/aerospace.toml` |
 | Raycast | Launcher | `cask "raycast"` in `Brewfile.work` |
-| LinearMouse | Reverses the scroll direction of the mouse but not the trackpad, sets the MX Master pointer speed, and makes back and forward work in every app. Replaces Logitech Options+, which installed two launch agents and a root updater daemon | `cask "linearmouse"` in `Brewfile.work`; config in `linearmouse/linearmouse.json` |
 | Spotify | Music player; keeps a cache of about 1 GB | `cask "spotify"` in `Brewfile.work` |
 | Tailscale | VPN client; installs a network extension and a root-owned `tailscale` command | Deleted from `Brewfile.personal`. Add `cask "tailscale-app"` back to it |
 | JankyBorders | Coloured border around the active window | `brew "felixkratz/formulae/borders"` in `Brewfile.work`; launch agent in `launchd/work/com.philip.borders.plist`; config in `borders/bordersrc` |
