@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -332,6 +333,46 @@ class StackTest(unittest.TestCase):
         with self.assertRaises(stack.StackError):
             stack.command_reap(argparse.Namespace(dry_run=False))
         self.assertTrue(checkout.stack_dir.exists())
+
+
+class ServiceProcessTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.stack = load_stack(self.root / "stacks", self.root)
+
+    def wait_until_gone(self, pid):
+        for _ in range(50):
+            if subprocess.run(["ps", "-p", str(pid)], capture_output=True).returncode == 1:
+                return
+            time.sleep(0.1)
+        self.fail(f"process {pid} is still running")
+
+    def spawn_service_whose_leader_exits(self):
+        pid_path = self.root / "service.json"
+        child_pid_path = self.root / "child.pid"
+        record = self.stack.spawn(f"sleep 30 & echo $! > {child_pid_path}; exit 0", self.root, dict(os.environ),
+                                  self.root / "service.log", pid_path)
+        self.wait_until_gone(record["pid"])
+        child_pid = int(child_pid_path.read_text())
+        self.addCleanup(lambda: subprocess.run(["kill", "-9", str(child_pid)], capture_output=True))
+        return pid_path, child_pid
+
+    def test_count_a_service_as_running_while_its_group_outlives_the_leader(self):
+        pid_path, _ = self.spawn_service_whose_leader_exits()
+        self.assertIsNotNone(self.stack.read_process(pid_path))
+
+    def test_stop_the_children_of_a_service_whose_leader_exited(self):
+        pid_path, child_pid = self.spawn_service_whose_leader_exits()
+        self.assertTrue(self.stack.stop_process(pid_path, timeout=5))
+        self.assertEqual(subprocess.run(["ps", "-p", str(child_pid)], capture_output=True).returncode, 1)
+
+    def test_count_a_service_as_stopped_once_its_whole_group_exited(self):
+        pid_path = self.root / "service.json"
+        record = self.stack.spawn("exit 0", self.root, dict(os.environ), self.root / "service.log", pid_path)
+        self.wait_until_gone(record["pid"])
+        self.assertIsNone(self.stack.read_process(pid_path))
 
 
 if __name__ == "__main__":

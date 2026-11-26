@@ -297,9 +297,20 @@ def read_process(path):
         record = json.loads(Path(path).read_text())
     except (FileNotFoundError, json.JSONDecodeError):
         return None
-    if process_start_time(record["pid"]) != record.get("started"):
+    leader_started = process_start_time(record["pid"])
+    if leader_started is None:
+        return record if process_group_alive(record["pid"]) else None
+    if leader_started != record.get("started"):
         return None
     return record
+
+
+def process_group_alive(pgid):
+    try:
+        os.killpg(pgid, 0)
+    except (ProcessLookupError, PermissionError):
+        return False
+    return True
 
 
 def spawn(command, cwd, env, log_path, pid_path):
