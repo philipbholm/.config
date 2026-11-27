@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const source = fileURLToPath(new URL("..", import.meta.url));
 const scripts = ["dev", "stack", "worktree-create", "worktree-destroy", "workspace-prepare",
-  "stack-expose", "context-render", "context-inspect", "claude-context", "session-search", "agent-config-apply", "browser-launch-debug", "test-e2e", "story", "legacy-stack"];
+  "stack-expose", "context-render", "context-inspect", "watchman-checkout", "claude-context", "session-search", "agent-config-apply", "browser-launch-debug", "test-e2e", "story", "legacy-stack"];
 
 function fixture(t) {
   const directory = realpathSync(mkdtempSync(join(tmpdir(), "dev-cli-test-")));
@@ -36,6 +36,15 @@ if (${JSON.stringify(command)} === "lsof" && args.includes("-iTCP:" + process.en
 process.exit(99);
 `, { mode: 0o755 });
   }
+  writeFileSync(join(bin, "watchman"), `#!${process.execPath}
+const fs = require("node:fs");
+const state = ${JSON.stringify(join(directory, "watchman-roots.json"))};
+const roots = fs.existsSync(state) ? JSON.parse(fs.readFileSync(state, "utf8")) : [];
+const [command, root] = process.argv.slice(2);
+if (command === "watch-list") console.log(JSON.stringify({ roots }));
+if (command === "watch") roots.push(root);
+fs.writeFileSync(state, JSON.stringify(command === "watch-del" ? roots.filter((r) => r !== root) : roots));
+`, { mode: 0o755 });
   const env = {
     ...process.env,
     HOME: home,

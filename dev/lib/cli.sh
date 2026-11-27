@@ -209,6 +209,9 @@ Usage: dev context render [--all-worktrees]
 Render AGENTS.md from the Ledidi template with stack ports. Also install the
 post-checkout hook that renders AGENTS.md into each new worktree, whichever
 tool creates it.
+Each checkout also gets a .watchmanconfig that skips its node_modules folders;
+the main checkout's also skips the worktree folders. Watchman watches each
+worktree as its own root, so jest finds the worktree's tests.
 By default, update only the current Ledidi checkout. --all-worktrees updates
 the main checkout and all registered Ledidi worktrees. Starts no services.
 Show reports the command's actual checkout and installed instruction/skill paths.

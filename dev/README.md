@@ -19,6 +19,12 @@ and the recipes for GraphQL, proto, Prisma, and dependency changes.
 
 `dev context render` updates only the current Ledidi checkout. Use
 `--all-worktrees` to update the main checkout and all registered worktrees.
+It also writes each checkout's `.watchmanconfig`, which git ignores through
+`.git/info/exclude`. Every checkout skips its `node_modules` folders, and the
+main checkout also skips `.worktrees` and `.claude/worktrees`. Watchman watches
+each worktree as its own root. Without that, Watchman answers for a worktree
+from the main checkout's watch, which skips the worktrees, and jest finds no
+tests there. `dev worktree destroy` removes the worktree's watch.
 `dev agent-config apply --profile work` selects machine-wide work configuration
 explicitly; it is independent of repository context rendering.
 

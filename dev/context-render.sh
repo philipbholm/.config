@@ -294,8 +294,11 @@ for entry in "${targets[@]}"; do
       echo "Stale or missing context: $target/AGENTS.md"
       result=1
     fi
+    bash "$SCRIPT_DIR/watchman-checkout.sh" --check "$target" || result=1
   else
     cp "$agents_dest" "$target/AGENTS.md"
+    bash "$SCRIPT_DIR/watchman-checkout.sh" "$target" ||
+      echo "Warning: watchman setup failed for $target." >&2
   fi
 
   count=$(( count + 1 ))

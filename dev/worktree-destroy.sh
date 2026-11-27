@@ -60,6 +60,8 @@ echo "  Removing worktree..."
 # child process with a getcwd error. The caller is a separate process — a
 # caller has to cd out on its own.
 cd "$main_repo"
+bash "$SCRIPT_DIR/watchman-checkout.sh" --unwatch "$worktree_path" ||
+  echo "Warning: watchman still watches $worktree_path." >&2
 git -C "$main_repo" worktree remove "$worktree_path"
 git -C "$main_repo" worktree prune
 
