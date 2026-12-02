@@ -1,4 +1,5 @@
 {
+  "claudeMdExcludes": ["/Users/philip/AGENTS.md"],
   "env": {
     "EDITOR": "cursor",
     "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1",
@@ -20,6 +21,9 @@
       "Bash(./scripts/prod-read.sh:*)"
     ],
     "deny": [
+      "Agent(general-purpose)",
+      "Agent(claude)",
+      "Workflow",
       "Read(./**/.env)",
       "Read(./**/.env.local)",
       "Read(./**/.env.*.local)",
@@ -65,7 +69,7 @@
       "Bash(dev stack destroy:*)",
       "Bash(dev worktree destroy:*)"
     ],
-    "defaultMode": "auto"
+    "defaultMode": "bypassPermissions"
   },
   "hooks": {
     "SessionStart": [
@@ -115,10 +119,11 @@
   "teammateMode": "in-process",
   "inputNeededNotifEnabled": false,
   "agentPushNotifEnabled": false,
+  "remoteControlAtStartup": true,
   "skipAutoPermissionPrompt": true,
   "voiceEnabled": true,
   "attribution": {
-    "commit": "Co-authored-by: Claude <noreply@anthropic.com>",
+    "commit": "",
     "pr": ""
   }
 }

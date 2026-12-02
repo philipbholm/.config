@@ -164,9 +164,8 @@ link_core() {
   ln -sf "$DOTFILES/cursor/settings.json" ~/.cursor/settings.json
   ln -sf "$DOTFILES/cursor/keybindings.json" ~/.cursor/keybindings.json
 
-  # Cursor Agent (CLI): base mcp.json + statusline + notify hook.
+  # Cursor Agent (CLI): base mcp.json + statusline + hooks.
   # On work, dev agent-config apply --profile work replaces mcp.json with a generated file.
-  # hooks.json fires dev/cursor-notify.sh (macOS banner) on the CLI `stop` event.
   ln -sfn "$DOTFILES/cursor-agent/mcp.json" ~/.cursor/mcp.json
   ln -sf "$DOTFILES/cursor-agent/statusline.sh" ~/.cursor/statusline.sh
   ln -sfn "$DOTFILES/cursor-agent/hooks.json" ~/.cursor/hooks.json
@@ -369,9 +368,7 @@ verify() {
   done
 
   # Paths that must resolve for the shell, git and agent configs to work at all
-  # (~/.claude/skills and ~/.claude/agents are real dirs, both empty on a
-  # personal machine — plugin skills come from the plugin, not from links here.
-  # settings.json / config.toml / mcp.json are real files on work machines.)
+  # (settings.json / config.toml / mcp.json are real files on work machines).
   local link
   for link in ~/.zshrc ~/.claude/settings.json ~/.claude/agents ~/.agents/skills \
               ~/.codex/config.toml ~/.cursor/mcp.json ~/.ssh/allowed_signers; do
@@ -385,7 +382,7 @@ verify() {
   # (link_entries leaves such an entry alone), and a link left by an older
   # install can dangle.
   local unlinked=()
-  for link in ~/.claude/skills/explain-diff-html ~/.agents/skills/explain-diff-html \
+  for link in ~/.agents/skills/grilling \
               ~/.claude/statusline-command.sh ~/.claude/CLAUDE.md ~/.codex/AGENTS.md \
               ~/AGENTS.md \
               ~/.codex/keybindings.json ~/bin/dev ~/bin/browser ~/bin/python ~/bin/pip; do

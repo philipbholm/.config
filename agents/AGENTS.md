@@ -87,12 +87,21 @@ Reuse applicable instructions already read in this session. Read them again
 when their files change, the scope changes, or their contents are no longer
 available in context.
 
+## Subagents
+
+My Mac has resources for one working session at a time. Use subagents to read
+and search, and have them send back a summary. Make edits and run tests and
+builds in the main session, one at a time. Start other sessions only when I ask
+for one.
+
+Claude Code enforces part of this: `claude/settings.json` denies the
+`general-purpose` and `claude` agent types and the `Workflow` tool. Codex and
+Cursor Agent have only this rule.
+
 ## Commits and pull requests
 
 Before creating or amending a commit, drafting a commit message, or reviewing
 commit-message style, load `write-commit`.
-Before planning PR scope or writing or reviewing a PR title or description,
-load `write-pr`.
 
 Commit completed changes as part of finishing an implementation task, after
 the relevant checks pass. Make focused commits at coherent stopping points
@@ -101,24 +110,16 @@ to the task.
 
 Follow the repository's branch rules.
 
-Push when I request it, when an authorized workflow requires it, or when
-repository instructions require automatic pushing. An existing pull request
-alone is not a reason to push.
+Push whenever you judge it necessary. Do not push to `master` or `main`
+unless I tell you to.
 
 Explicit requests to leave changes uncommitted or unpushed override these
 defaults.
 
-Keep every pull request in draft until I explicitly ask you to mark that pull
-request ready for review. A finished implementation, resolved review findings,
-or green checks mean the draft is ready for me; they do not change its state.
-
-If a skill includes a ready-for-review transition, report readiness and leave
-the pull request in draft.
-
 ## Worktrees
 
 These rules apply wherever the repository names no other worktree location or
-tool. Ledidi checkouts follow their `worktree` and `cleanup-dev` skills.
+tool.
 
 ### Create or enter
 
@@ -165,37 +166,3 @@ reply with.
 
 Remove a worktree with `git worktree remove <path>` from the main checkout,
 without `--force`, and keep its branch.
-
-## Agent skills
-
-### Issue tracker
-
-Repos under `~/work/` keep their agent issue tracker inside the repo's ignored
-`.scratch` directory, at:
-
-    <repo>/.scratch/agents/issue-tracker.md
-
-Read that file first, before any `/wayfinder`, `/triage`, `/to-spec` or
-`/to-tickets` work, or when `/code-review` needs an originating issue. It is
-the authority on where maps, tickets and specs live. Its sibling
-`agents/triage-labels.md` holds the triage label vocabulary.
-
-Read `<repo>/.scratch/agents/domain.md` before an engineering skill explores a
-repo. It defines where the repo's `CONTEXT.md` and ADRs live and how to consume
-them.
-
-Maps, tickets and specs sit beside the `agents/` directory, one directory per
-effort:
-
-    <repo>/.scratch/<effort>/
-
-The directory is inside the working tree but gitignored. Nothing there is
-committed or shared.
-
-**GitHub Issues are not the agent tracker for these repos.** Old agent tickets
-can still be there, closed. Do not read them as the tracker, and do not create
-new ones. Pull requests are different — they stay on GitHub as normal.
-
-If `<repo>/.scratch/` does not exist, the repo has no tracker yet.
-Ask me before you make one, or run `/setup-matt-pocock-skills` when I request
-the complete tracker, label and domain setup.
